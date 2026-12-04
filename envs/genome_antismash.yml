@@ -1,0 +1,12 @@
+# envs/genome_antismash.yml — antiSMASH 次级代谢基因簇注释环境
+# 安装: mamba env create -f envs/genome_antismash.yml
+# 数据库: download-antismash-databases.py（随 antismash 安装，运行一次即可）
+name: genome_antismash
+channels:
+  - conda-forge
+  - bioconda
+  - defaults
+dependencies:
+  - python>=3.9
+  - antismash
+  - prodigal

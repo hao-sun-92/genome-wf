@@ -1,0 +1,5 @@
+﻿Type	Targets	Calibration
+outgroup	SYN_OUT	>1<50
+mrca	SYN1,SYN2	>0.5<10
+mrca	SYN3,SYN4	>0.5<10
+root	SYN_OUT,SYN1	>1<60

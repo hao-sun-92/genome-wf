@@ -1,0 +1,12 @@
+# envs/genome_ov.yml — 基因组质量评估环境 (CheckM2 + barrnap + tRNAscan-SE)
+# 安装: mamba env create -f envs/genome_ov.yml
+name: genome_ov
+channels:
+  - conda-forge
+  - bioconda
+  - defaults
+dependencies:
+  - python>=3.9
+  - checkm2
+  - barrnap
+  - trnascan-se

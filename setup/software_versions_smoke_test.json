@@ -1,0 +1,50 @@
+{
+  "generated_at": "2026-12-04 11:20:58",
+  "python": {
+    "executable": "/home/sunhao/miniforge3/bin/python",
+    "version": "3.13.12",
+    "pandas": "3.0.2",
+    "numpy": "2.4.3",
+    "scipy": null,
+    "matplotlib": null,
+    "statsmodels": null,
+    "biopython": null,
+    "pypdf": null,
+    "openpyxl": "3.1.5"
+  },
+  "r": {
+    "R": "R version 4.5.2 (2025-10-31)",
+    "ape": "5.8-1",
+    "ggplot2": "4.0.3",
+    "ggtree": "4.0.5",
+    "dplyr": "1.2.1",
+    "tidyr": "1.3.2",
+    "patchwork": "1.3.2",
+    "scales": "1.4.0"
+  },
+  "conda_tools": {
+    "genome_wf": {
+      "prodigal": "installed (no clean --version output)",
+      "mafft": "v7.526 (2024/Apr/26)",
+      "iqtree": "IQ-TREE version 3.1.1 for Linux x86 64-bit built Apr  2 2026",
+      "mcmctree": "installed (no clean --version output)",
+      "cafe5": "installed (no clean --version output)",
+      "fastANI": "version 1.34",
+      "orthofinder": "OrthoFinder:v3.1.2",
+      "comparem": "installed (no clean --version output)",
+      "Rscript": "Rscript (R) version 4.5.2 (2025-10-31)"
+    },
+    "genome_ov": {
+      "checkm2": "1.1.0"
+    },
+    "genome_egg": {
+      "emapper.py": "installed (no clean --version output)"
+    },
+    "genome_rgi": {
+      "rgi": "installed (no clean --version output)"
+    },
+    "genome_antismash": {
+      "antismash": "antiSMASH 8.0.4"
+    }
+  }
+}

@@ -1,0 +1,34 @@
+# environment.yml — genome_wf 主环境（核心流水线共用）
+# 安装: mamba env create -f envs/genome_wf.yml
+# 注意: 首次发布前建议在 CI 跑通后固定版本号；当前为宽范围依赖，保证可解析
+name: genome_wf
+channels:
+  - conda-forge
+  - bioconda
+  - defaults
+dependencies:
+  # --- 系统发育/进化分析软件 ---
+  - orthofinder
+  - mafft
+  - iqtree
+  - paml                # 提供 mcmctree
+  - cafe5
+  - fastani
+  - comparem
+  - prodigal
+  # --- R 及作图依赖（BAMM/ggtree 相关模块用） ---
+  - r-base>=4.0
+  - r-ape
+  - bioconda::r-ggtree
+  - bioconda::r-bammtools
+  - r-ggalluvial
+  # --- Python 库 ---
+  - python>=3.9
+  - pandas
+  - numpy
+  - scipy
+  - matplotlib
+  - biopython
+  - upsetplot
+  - pypdf
+  - openpyxl            # ANI/AAI 合并 Excel (Step 03.1) 需要

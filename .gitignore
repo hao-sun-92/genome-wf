@@ -1,0 +1,20 @@
+# ---- 私人文件与内部文档（绝不入库）----
+参考文献/
+脚本/
+.workbuddy/
+PROJECT_FRAMEWORK.md
+
+# ---- 运行时产物 ----
+__pycache__/
+*.pyc
+Rplots.pdf
+*.log
+webapp/jobs/
+test/smoke_out/
+test/tiny_dataset/genomes/
+pipeline_run.log
+software_versions.json
+
+# ---- 系统文件 ----
+Thumbs.db
+.DS_Store

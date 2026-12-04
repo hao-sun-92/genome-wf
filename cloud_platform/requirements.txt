@@ -1,0 +1,4 @@
+# cloud_platform/requirements.txt — 在线任务平台后端依赖
+fastapi
+uvicorn
+python-multipart

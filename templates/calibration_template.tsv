@@ -1,20 +1,25 @@
-# 分子钟校准文件模板（--calibration-file 参数）
-# Tab 分隔三列，以 # 开头的行会被忽略，可直接删改使用。
+# Molecular clock calibration file template (--calibration-file argument)
+# Three tab-separated columns; lines starting with # are ignored. Copy and edit directly.
 #
-# 列说明：
-#   列1  Type         outgroup / root / mrca / tip
-#   列2  Targets      物种名（须与建树中的名称一致，多个用英文逗号分隔）
-#   列3  Calibration  见下方写法；outgroup 行此列留空
+# Column description:
+#   Col 1  Type         outgroup / root / mrca / tip
+#   Col 2  Targets      species names (must match the names used in tree inference;
+#                       separate multiple names with commas)
+#   Col 3  Calibration  see syntax below; leave empty for outgroup rows
 #
-# Calibration 写法（单位: 100 Myr，即 1 = 1 亿年）：
-#   >下限<上限     区间校准，如 >3.93<6.05 表示 3.93~6.05 亿年
-#   @固定值        tip 固定年龄，如 @0.0
+# Calibration syntax (unit: 100 Myr, i.e. 1 = 100 million years):
+#   >lower<upper      interval calibration, e.g. >3.93<6.05 means 393-605 Myr
+#   @fixed value      tip fixed age, e.g. @0.0
 #
-# 注意事项：
-#   1. outgroup 行指定外群（可多个），同时替代 --outgroup 命令行参数。
-#   2. mrca 行 Target 至少 2 个物种，指其最近共同祖先节点。
-#   3. 各节点年龄须满足"祖先 > 后代"的层级自洽（root > mrca > tip）。
-#   4. 校准范围可查 TimeTree (timetree.org) 等数据库后在文献值基础上适当放宽。
+# Notes:
+#   1. The outgroup row specifies one or more outgroups and also replaces the
+#      --outgroup command-line argument.
+#   2. An mrca row requires at least 2 species in Targets, referring to their
+#      most recent common ancestor node.
+#   3. Node ages must be hierarchically consistent ("ancestors > descendants",
+#      root > mrca > tip).
+#   4. Calibration ranges can be looked up in databases such as TimeTree
+#      (timetree.org) and then widened moderately beyond published values.
 #
 #Type	Targets	Calibration
 outgroup	Gloeobacter	

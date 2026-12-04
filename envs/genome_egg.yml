@@ -1,6 +1,6 @@
-# envs/genome_egg.yml — EggNOG-mapper 功能注释环境
-# 安装: mamba env create -f envs/genome_egg.yml
-# 数据库: 首次运行 emapper.py 会自动下载，或用 --eggnog-db-dir 指向已下载的数据库目录
+# envs/genome_egg.yml — EggNOG-mapper functional annotation environment
+# Install: mamba env create -f envs/genome_egg.yml
+# Database: emapper.py downloads it automatically on first run, or point --eggnog-db-dir to a pre-downloaded database directory
 name: genome_egg
 channels:
   - conda-forge

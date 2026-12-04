@@ -1,7 +1,7 @@
-# envs/genome_rgi.yml — RGI (CARD 耐药基因注释) 环境
-# 安装: mamba env create -f envs/genome_rgi.yml
-# 数据库: rgi load --card_json /path/to/card.json 载入本地 CARD；
-#         用 --rgi-db-dir 参数把数据库目录传给 genome_wf.py
+# envs/genome_rgi.yml — RGI (CARD resistance gene annotation) environment
+# Install: mamba env create -f envs/genome_rgi.yml
+# Database: load a local CARD with rgi load --card_json /path/to/card.json;
+#           pass the database directory to genome_wf.py via the --rgi-db-dir argument
 name: genome_rgi
 channels:
   - conda-forge

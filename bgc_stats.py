@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-bgc_stats.py — 模块① (v2): BGC丰度比较 + BGC类型富集
-口径说明:
-  主指标   BGC_per_Mb              (total, 含 contig-edge region — 不受过滤偏差)
-  保守指标 filtered_BGC_per_Mb     (剔除edge后 — 对碎MAG系统性偏低, 仅作敏感性)
-  补偿指标 filtered_BGC_norm_comp  (完整簇密度 × completeness 校正)
-比较层级:
-  global        25 seagrass bin vs 124 参考
-  global_MAGonly 参考限定为 MAG (contigs>10), 排除完整 isolate 的质量优势
-  genus         属内配对 (主结论层)
-  genus_sens    属内, 剔除 extreme 参考
+bgc_stats.py — Module ① (v2): BGC abundance comparison + BGC type enrichment
+Metric notes:
+  Primary metric   BGC_per_Mb              (total, including contig-edge regions — unaffected by filtering bias)
+  Conservative metric filtered_BGC_per_Mb     (edges removed — systematically low for fragmented MAGs, used only as sensitivity analysis)
+  Compensating metric filtered_BGC_norm_comp  (complete-cluster density × completeness correction)
+Comparison levels:
+  global        25 seagrass bins vs 124 references
+  global_MAGonly references restricted to MAGs (contigs>10), removing the quality advantage of complete isolates
+  genus         within-genus paired comparisons (main conclusion level)
+  genus_sens    within-genus, excluding extreme references
 """
 
 import pandas as pd
@@ -44,16 +44,16 @@ def wilcoxon_pair(sg, ref):
     return out
 
 rows = []
-# 层1: 全局 (全部参考)
+# Level 1: global (all references)
 rows += [dict(scope="global", genus="ALL", ref_set="ref_all", **r)
          for r in wilcoxon_pair(focal[focal.is_seagrass],
                                 focal[~focal.is_seagrass])]
-# 层1b: 全局, 参考限定为 MAG (contigs>10)
+# Level 1b: global, references restricted to MAGs (contigs>10)
 mag = focal[(focal.is_seagrass) | (focal.contigs > 10)]
 rows += [dict(scope="global_MAGonly", genus="ALL", ref_set="ref_mags", **r)
          for r in wilcoxon_pair(mag[mag.is_seagrass],
                                 mag[~mag.is_seagrass])]
-# 层2+3: 属内 (全参考 + 剔除extreme)
+# Levels 2+3: within-genus (all references + excluding extreme)
 for g in FOCAL:
     sub = focal[focal["genus"] == g]
     sg = sub[sub.is_seagrass]
@@ -70,9 +70,9 @@ print("=== 1a. Wilcoxon (global / MAGonly / genus / sens) ===")
 print(comp.to_string(index=False))
 
 # ================================================================
-# 1b. BGC 类型矩阵 — 两个口径
-#     total  (BGC_types, 含edge): 主口径, MAG友好
-#     filtered (filtered_BGC_types): 保守口径
+# 1b. BGC type matrix — two metrics
+#     total  (BGC_types, including edges): primary metric, MAG-friendly
+#     filtered (filtered_BGC_types): conservative metric
 # ================================================================
 def parse_types(s):
     if pd.isna(s) or s == "none": return {}
@@ -89,7 +89,7 @@ types_filt.index = focal.index
 ft_filt  = pd.concat([focal[["genome", "genus", "is_seagrass"]], types_filt], axis=1)
 
 # ================================================================
-# 1c. Fisher 类型富集: 全局 + 逐属 (sg_n>=4 才跑)
+# 1c. Fisher type enrichment: global + per genus (only run if sg_n>=4)
 # ================================================================
 def fisher_scope(df, label):
     res = []
@@ -110,13 +110,13 @@ def fisher_scope(df, label):
     out["p_adj"] = multipletests(out["p"], method="fdr_bh")[1].round(4)
     return out
 
-# --- total 口径 (主) ---
+# --- total metric (primary) ---
 enr_all_t  = fisher_scope(ft_total, "all_focal")
 enr_gen_t  = pd.concat(
     [fisher_scope(ft_total[ft_total.genus == g], g) for g in FOCAL
      if (ft_total[ft_total.genus == g].is_seagrass == True).sum() >= 4],
     ignore_index=True)
-# --- filtered 口径 (敏感性) ---
+# --- filtered metric (sensitivity analysis) ---
 enr_all_f  = fisher_scope(ft_filt, "all_focal_filtered")
 enr_gen_f  = pd.concat(
     [fisher_scope(ft_filt[ft_filt.genus == g], g + "_filtered")
@@ -130,15 +130,15 @@ pd.concat([enr_all_f, enr_gen_f]).to_csv(
     "results/stats/type_enrichment_filtered_sens.csv", index=False)
 
 sig = enr_all_t.query("p_adj < 0.05")
-print("\n=== 1c. 类型富集显著项 (total口径, FDR<0.05) ===")
+print("\n=== 1c. Significant type enrichments (total metric, FDR<0.05) ===")
 print(sig.to_string(index=False))
-print("\n--- 逐属显著项 (total口径) ---")
+print("\n--- Per-genus significant terms (total metric) ---")
 print(enr_gen_t.query("p_adj < 0.05").to_string(index=False))
-print("\n--- 全局显著项 (filtered保守口径, 用于对比) ---")
+print("\n--- Global significant terms (filtered conservative metric, for comparison) ---")
 print(enr_all_f.query("p_adj < 0.05").to_string(index=False))
 
 # ================================================================
-# 1d. 描述统计 (论文 Table)
+# 1d. Descriptive statistics (paper Table)
 # ================================================================
 desc = (focal.groupby(["genus", "is_seagrass"])
         .agg(n=("genome", "size"),
@@ -146,15 +146,15 @@ desc = (focal.groupby(["genus", "is_seagrass"])
              median_fBGC_perMb=("filtered_BGC_per_Mb", "median"),
              mean_edge_frac=("contig_edge_BGC",
                              lambda x: None)).round(3))
-# edge占比单独算 (per-genome edge/total, 再按组平均)
+# Edge fraction computed separately (per-genome edge/total, then averaged per group)
 focal["edge_frac"] = focal["contig_edge_BGC"] / focal["total_BGC"].clip(lower=1)
 edge = (focal.groupby("is_seagrass")["edge_frac"].mean().round(3))
 desc.to_csv("results/stats/descriptive_summary.csv")
-print("\n=== 1d. 描述统计 ===\n", desc.to_string())
-print("\n=== edge region 占比 (均值, 质量诊断) ===\n", edge.to_string())
+print("\n=== 1d. Descriptive statistics ===\n", desc.to_string())
+print("\n=== Edge-region fraction (mean, quality diagnostic) ===\n", edge.to_string())
 
 # ================================================================
-# 1e. 关键类型的 per-genome 明细 (HCN/phosphonate 故事线)
+# 1e. Per-genome details for key types (HCN/phosphonate storyline)
 # ================================================================
 key_types = ["hydrogen-cyanide", "phosphonate", "NRPS", "transAT-PKS",
              "thioamitides", "terpene-precursor"]
@@ -165,4 +165,4 @@ for t in key_types:
         detail.append(dict(bgc_type=t, genome=row["genome"],
                            group=row["genus"], is_seagrass=row["is_seagrass"]))
 pd.DataFrame(detail).to_csv("results/stats/key_type_carriers.csv", index=False)
-print("\n=== 1e. 关键类型携带者明细已保存 key_type_carriers.csv ===")
+print("\n=== 1e. Key-type carrier details saved to key_type_carriers.csv ===")

@@ -1,17 +1,17 @@
 # ============================================================
-# Fig_COG_genus_panels.R — 五属 COG 相对丰度堆积柱状图（focal 版）
-# · 每属一个 panel，x 轴按树序（01_、02_…，文件内已是树序）
-# · 仅保留 focal 基因组（按 metadata 的 Group role 过滤，剔除全部外群/分子钟）
-# · 列统一为字母序（自动兼容 Photobacterium 的 eggNOG 列序）
-# · 海草 MAG 标签加星号并加粗（修复了之前前缀不匹配的 bug）
-# · facet 宽度按样本数自适应（space = "free_x"）
+# Fig_COG_genus_panels.R — Stacked bar chart of COG relative abundance for the five genera (focal version)
+# · One panel per genus; x axis in tree order (01_, 02_, …; already in tree order in the files)
+# · Keep only focal genomes (filtered by the metadata Group role, removing all outgroups/molecular-clock taxa)
+# · Columns unified to alphabetical order (automatically compatible with the eggNOG column order of Photobacterium)
+# · Seagrass MAG labels get an asterisk and bold (fixed the earlier prefix-mismatch bug)
+# · Facet widths adapt to sample counts (space = "free_x")
 # ============================================================
 
 suppressMessages({
   library(ggplot2); library(dplyr); library(tidyr)
 })
 
-# ★ 按实际路径修改
+# ★ Modify according to the actual paths
 files <- c(
   Photobacterium = "Photobacterium_COG_Category_Statistics.csv",
   `GCA-2746365`  = "GCA-2746365_COG_Category_Statistics.csv",
@@ -20,18 +20,18 @@ files <- c(
   `SZUA-186`     = "SZUA-186_COG_Category_Statistics.csv"
 )
 
-# ★ metadata 路径（包含 Abbreviation 与 Group role 两列）
+# ★ metadata path (containing the two columns Abbreviation and Group role)
 meta_file <- "metadata.tsv"
 
-# ---- focal 名单（与 CAZy 部分共用同一过滤逻辑）----
+# ---- focal list (shares the same filtering logic as the CAZy section) ----
 meta <- read.delim(meta_file, check.names = FALSE)
 focal <- meta$Abbreviation[meta$role == "focal"]
 
-# 海草 MAG 简写（与 metadata 一致），用于加星标
+# Seagrass MAG abbreviations (consistent with metadata), used for adding asterisks
 seagrass_mags <- c("SA2bin9", "SA4bin29", "NB1bin22", "NA4bin24",
                    "CA1bin6", "NB3bin31")
 
-# COG 类别说明（图例用）
+# COG category descriptions (for the legend)
 cog_desc <- c(
   J = "Translation",
   K = "Transcription",
@@ -61,35 +61,35 @@ cog_desc <- c(
   X = "Mobilome"
 )
 
-# ---- 读入并统一列序 ----
+# ---- Read and unify column order ----
 df_list <- lapply(names(files), function(g) {
   d <- read.csv(files[[g]], check.names = FALSE, row.names = 1)
-  cols <- sort(names(d))                # 字母序列（自动兼容各文件列序差异）
+  cols <- sort(names(d))                # alphabetical order (automatically compatible with column-order differences between files)
   d <- d[, cols, drop = FALSE]
-  d <- sweep(d, 1, rowSums(d), "/") * 100   # → 相对丰度 %
+  d <- sweep(d, 1, rowSums(d), "/") * 100   # -> relative abundance %
   d$Genome <- rownames(d)
   d$Genus  <- g
   d
 })
 df_all <- bind_rows(df_list)
 
-# ---- focal 过滤（先去前缀再匹配 metadata 缩写）----
+# ---- focal filtering (strip the prefix before matching metadata abbreviations) ----
 df_all <- df_all %>%
   mutate(Abbrev = sub("^[0-9]+_", "", Genome)) %>%
   filter(Abbrev %in% focal) %>%
   select(-Abbrev)
 
-# ---- 长表 ----
+# ---- Long table ----
 df_long <- df_all %>%
   pivot_longer(-c(Genome, Genus), names_to = "COG", values_to = "Pct") %>%
   mutate(
-    Genome   = factor(Genome, levels = df_all$Genome),   # 保持树序
+    Genome   = factor(Genome, levels = df_all$Genome),   # keep tree order
     Abbrev   = sub("^[0-9]+_", "", as.character(Genome)),
     COG      = factor(COG, levels = sort(unique(COG))),
     Seagrass = Abbrev %in% seagrass_mags
   )
 
-# ---- COG 配色（26 类，按字母序自动分配高区分度色板）----
+# ---- COG color palette (26 categories, high-contrast palette assigned automatically in alphabetical order) ----
 n_cog <- nlevels(df_long$COG)
 cog_cols <- setNames(
   c("#E64B35","#4DBBD5","#00A087","#3C5488","#F39B7F","#8491B4",
@@ -100,13 +100,13 @@ cog_cols <- setNames(
   levels(df_long$COG)
 )
 
-# ---- x 轴标签：海草 MAG 加星号（先去前缀匹配，再对原始标签加星）----
+# ---- x-axis labels: seagrass MAGs get an asterisk (strip the prefix to match, then add the star to the original label) ----
 lab <- levels(df_long$Genome)
 names(lab) <- lab
 is_sg <- sub("^[0-9]+_", "", lab) %in% seagrass_mags
 lab[is_sg] <- paste0(lab[is_sg], " *")
 
-# ---- 绘图 ----
+# ---- Plot ----
 p <- ggplot(df_long, aes(x = Genome, y = Pct, fill = COG)) +
   geom_col(width = 0.85, color = "white", linewidth = 0.15) +
   facet_wrap(~ Genus, scales = "free_x", space = "free_x", nrow = 1) +
@@ -130,7 +130,7 @@ ggsave("Fig_COG_genus_panels.pdf", p, width = 12, height = 5.5,
        useDingbats = FALSE)
 ggsave("Fig_COG_genus_panels.png", p, width = 12, height = 5.5, dpi = 300)
 
-# ---- 合并五份 COG 表为一张 Supplementary Table（focal only，字母序列）----
+# ---- Merge the five COG tables into one Supplementary Table (focal only, alphabetical order) ----
 merge_cog_table <- function(files, focal) {
   df_list <- lapply(names(files), function(g) {
     d <- read.csv(files[[g]], check.names = FALSE, row.names = 1)
@@ -140,13 +140,13 @@ merge_cog_table <- function(files, focal) {
   })
   out <- bind_rows(df_list)
   
-  # 去前缀 + focal 过滤
+  # Strip prefixes + focal filtering
   out <- out %>%
     mutate(Abbrev = sub("^[0-9]+_", "", Genome)) %>%
     filter(Abbrev %in% focal) %>%
     select(-Abbrev)
   
-  # 统一列结构：补齐缺失类别列为 0
+  # Unify column structure: fill missing category columns with 0
   all_cog <- sort(setdiff(names(out), c("Genome", "Genus")))
   for (cc in setdiff(all_cog, names(out))) out[[cc]] <- 0
   out[, c("Genome", "Genus", all_cog)]
@@ -155,6 +155,6 @@ merge_cog_table <- function(files, focal) {
 cog_table <- merge_cog_table(files, focal)
 write.csv(cog_table, "SuppTable_COG_counts_focal.csv", row.names = FALSE)
 
-# ---- （可选）打印 focal 数目核对 ----
+# ---- (Optional) print focal counts for cross-checking ----
 cat("Focal genomes per genus:\n")
 print(table(df_all$Genus))

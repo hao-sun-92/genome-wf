@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>genome-wf 细菌基因组分析平台</title>
+<title>genome-wf Bacterial Genome Analysis Platform</title>
 <style>
   :root {
     --bg: #f6f7f9; --card: #ffffff; --border: #e3e6ea;
@@ -67,120 +67,120 @@
 <body>
 <div class="wrap">
 
-  <!-- 登录 / 注册 -->
+  <!-- Login / Register -->
   <div id="authView" class="hidden">
-    <header><h1><span>genome-wf</span> 细菌基因组分析平台</h1></header>
+    <header><h1><span>genome-wf</span> Bacterial Genome Analysis Platform</h1></header>
     <div class="card" style="max-width:420px;margin:40px auto 0;">
-      <h2 id="authTitle">登录</h2>
+      <h2 id="authTitle">Log in</h2>
       <div id="authMsg"></div>
-      <label>邮箱</label>
+      <label>Email</label>
       <input type="email" id="authEmail" placeholder="you@example.com">
-      <label>密码（至少 8 位）</label>
+      <label>Password (at least 8 characters)</label>
       <input type="password" id="authPassword" placeholder="••••••••">
       <div style="margin-top:16px;">
-        <button class="btn" id="authSubmit">登录</button>
-        <a class="link" id="authSwitch" style="margin-left:14px;">没有账号？注册</a>
+        <button class="btn" id="authSubmit">Log in</button>
+        <a class="link" id="authSwitch" style="margin-left:14px;">No account? Register</a>
       </div>
     </div>
   </div>
 
-  <!-- 主界面 -->
+  <!-- Main view -->
   <div id="mainView" class="hidden">
     <header>
-      <h1><span>genome-wf</span> 细菌基因组分析平台</h1>
+      <h1><span>genome-wf</span> Bacterial Genome Analysis Platform</h1>
       <div class="topbar-user">
         <span class="muted" id="userEmail"></span>
-        <button class="btn-ghost btn btn-sm" id="logoutBtn">退出</button>
+        <button class="btn-ghost btn btn-sm" id="logoutBtn">Log out</button>
       </div>
     </header>
 
-    <!-- 提交任务 -->
+    <!-- Submit task -->
     <div class="card">
-      <h2>提交分析任务</h2>
+      <h2>Submit analysis task</h2>
       <div id="submitMsg"></div>
-      <label>任务名称</label>
-      <input type="text" id="tName" placeholder="如：不动杆菌属 25 个基因组">
+      <label>Task name</label>
+      <input type="text" id="tName" placeholder="e.g.: 25 Acinetobacter genomes">
       <div class="row">
         <div>
-          <label>线程数</label>
+          <label>Threads</label>
           <input type="number" id="tThreads" value="8" min="1" max="128">
         </div>
         <div>
-          <label>运行范围</label>
+          <label>Run scope</label>
           <select id="tStopAt">
-            <option value="0">全部步骤（质检到扩张收缩）</option>
-            <option value="1">止步于质检</option>
-            <option value="3">止步于 ANI/AAI</option>
-            <option value="5">止步于功能注释</option>
-            <option value="8">止步于建树</option>
-            <option value="9">止步于分化时间</option>
-            <option value="only">只运行单个步骤</option>
+            <option value="0">All steps (QC to expansion/contraction)</option>
+            <option value="1">Stop after QC</option>
+            <option value="3">Stop after ANI/AAI</option>
+            <option value="5">Stop after functional annotation</option>
+            <option value="8">Stop after tree building</option>
+            <option value="9">Stop after divergence dating</option>
+            <option value="only">Run a single step only</option>
           </select>
         </div>
       </div>
       <div id="onlyRow" class="hidden">
-        <label>选择要运行的步骤（缺失的前置依赖会自动补跑，如先跑 Prodigal）</label>
+        <label>Select the step to run (missing prerequisites are run automatically, e.g. Prodigal first)</label>
         <select id="tOnlyStep">
-          <option value="1">Step 1 · 基因组质量评估（CheckM2/barrnap/tRNAscan）</option>
-          <option value="2">Step 2 · 基因预测（Prodigal）</option>
-          <option value="3">Step 3 · ANI/AAI 分析</option>
-          <option value="4">Step 4 · EggNOG 功能注释</option>
-          <option value="5">Step 5 · RGI 耐药基因注释</option>
-          <option value="6">Step 6 · OrthoFinder 直系同源聚类</option>
-          <option value="7">Step 7 · MAFFT 多序列比对</option>
-          <option value="8">Step 8 · IQ-TREE 建树</option>
-          <option value="12">Step 12 · GC 含量报告</option>
-          <option value="41">Step 41 · 代谢通路热图 + COG 统计</option>
-          <option value="42">Step 42 · CAZy 分析</option>
-          <option value="43">Step 43 · KEGG 分析</option>
-          <option value="44">Step 44 · antiSMASH 次级代谢注释</option>
-          <option value="55">Step 55 · CARD 耐药可视化</option>
-          <option value="65">Step 65 · UpSet 图</option>
-          <option value="91">Step 91 · MCMCtree 收敛诊断（需已完成分化时间）</option>
-          <option value="92">Step 92 · MCMCtree 先验敏感性（需已完成分化时间）</option>
-          <option value="93">Step 93 · 近似似然稳定性分析（需已完成分化时间）</option>
+          <option value="1">Step 1 · Genome QC (CheckM2/barrnap/tRNAscan)</option>
+          <option value="2">Step 2 · Gene prediction (Prodigal)</option>
+          <option value="3">Step 3 · ANI/AAI analysis</option>
+          <option value="4">Step 4 · EggNOG functional annotation</option>
+          <option value="5">Step 5 · RGI AMR gene annotation</option>
+          <option value="6">Step 6 · OrthoFinder ortholog clustering</option>
+          <option value="7">Step 7 · MAFFT multiple sequence alignment</option>
+          <option value="8">Step 8 · IQ-TREE tree inference</option>
+          <option value="12">Step 12 · GC content report</option>
+          <option value="41">Step 41 · Metabolic pathway heatmap + COG stats</option>
+          <option value="42">Step 42 · CAZy analysis</option>
+          <option value="43">Step 43 · KEGG analysis</option>
+          <option value="44">Step 44 · antiSMASH secondary metabolism annotation</option>
+          <option value="55">Step 55 · CARD AMR visualization</option>
+          <option value="65">Step 65 · UpSet plot</option>
+          <option value="91">Step 91 · MCMCtree convergence diagnostics (divergence dating required)</option>
+          <option value="92">Step 92 · MCMCtree prior sensitivity (divergence dating required)</option>
+          <option value="93">Step 93 · Approximate likelihood stability analysis (divergence dating required)</option>
         </select>
       </div>
-      <label>外群（可选，多个用逗号分隔；留空则不指定）</label>
-      <input type="text" id="tOutgroup" placeholder="如：Gloeobacter">
+      <label>Outgroup (optional, comma-separated; leave empty for none)</label>
+      <input type="text" id="tOutgroup" placeholder="e.g.: Gloeobacter">
       <div class="checks">
-        <label><input type="checkbox" id="tSkipEggnog"> 跳过 EggNOG 注释</label>
-        <label><input type="checkbox" id="tSkipRgi"> 跳过 RGI 耐药基因</label>
-        <label><input type="checkbox" id="tSkipAntismash"> 跳过 antiSMASH</label>
-        <label><input type="checkbox" id="tRunAnalysis"> 运行下游分析总成</label>
+        <label><input type="checkbox" id="tSkipEggnog"> Skip EggNOG annotation</label>
+        <label><input type="checkbox" id="tSkipRgi"> Skip RGI AMR genes</label>
+        <label><input type="checkbox" id="tSkipAntismash"> Skip antiSMASH</label>
+        <label><input type="checkbox" id="tRunAnalysis"> Run downstream analysis suite</label>
       </div>
-      <label>基因组文件（fasta，可多选）</label>
+      <label>Genome files (fasta, multiple allowed)</label>
       <input type="file" id="tGenomes" multiple accept=".fa,.fna,.fasta,.fas,.faa">
-      <div class="hint" id="genomeHint">未选择文件</div>
-      <label>化石校准文件（可选，.tsv，模板见仓库 templates/）</label>
+      <div class="hint" id="genomeHint">No file selected</div>
+      <label>Fossil calibration file (optional, .tsv; see templates/ in the repo)</label>
       <input type="file" id="tCalibration" accept=".tsv,.txt">
-      <label>metadata 文件（可选，.csv，两列 Genome,Is_Rep；代表基因组配置，
-        <a class="link" href="https://github.com/hao-sun-92/genome-wf/tree/main/templates" target="_blank">模板</a>）</label>
+      <label>metadata file (optional, .csv, two columns Genome,Is_Rep; representative genome config,
+        <a class="link" href="https://github.com/hao-sun-92/genome-wf/tree/main/templates" target="_blank">template</a>)</label>
       <input type="file" id="tMetadata" accept=".csv">
       <div id="uploadProgress" class="progress hidden"><div></div></div>
       <div style="margin-top:16px;">
-        <button class="btn" id="submitBtn">提交任务</button>
+        <button class="btn" id="submitBtn">Submit task</button>
       </div>
     </div>
 
-    <!-- 任务列表 -->
+    <!-- Task list -->
     <div class="card">
-      <h2>我的任务</h2>
+      <h2>My tasks</h2>
       <table id="taskTable">
         <thead>
-          <tr><th>任务</th><th>状态</th><th>创建时间</th><th>耗时</th><th></th></tr>
+          <tr><th>Task</th><th>Status</th><th>Created</th><th>Duration</th><th></th></tr>
         </thead>
         <tbody id="taskBody"></tbody>
       </table>
-      <div class="muted" id="noTask" style="padding:10px 0;">暂无任务</div>
+      <div class="muted" id="noTask" style="padding:10px 0;">No tasks yet</div>
     </div>
   </div>
 
-  <!-- 任务详情 -->
+  <!-- Task detail -->
   <div id="detailView" class="hidden">
     <header>
-      <h1><a class="link" id="backLink">← 返回任务列表</a></h1>
-      <button class="btn-ghost btn btn-sm" id="logoutBtn2">退出</button>
+      <h1><a class="link" id="backLink">← Back to task list</a></h1>
+      <button class="btn-ghost btn btn-sm" id="logoutBtn2">Log out</button>
     </header>
     <div class="card">
       <h2 id="dTitle"></h2>
@@ -188,8 +188,8 @@
       <div style="margin-top:10px;" id="dActions"></div>
     </div>
     <div class="card">
-      <h2>运行日志（尾部）</h2>
-      <pre class="log" id="dLog">（暂无日志）</pre>
+      <h2>Run log (tail)</h2>
+      <pre class="log" id="dLog">(no log yet)</pre>
     </div>
   </div>
 
@@ -199,7 +199,7 @@ const $ = (id) => document.getElementById(id);
 let token = localStorage.getItem("wf_token") || "";
 let email = localStorage.getItem("wf_email") || "";
 let authMode = "login";            // login | register
-let currentDetail = null;          // 详情页轮询中的任务 id
+let currentDetail = null;          // task id being polled on the detail page
 let listTimer = null, detailTimer = null;
 
 function show(view) {
@@ -217,9 +217,9 @@ async function api(path, opts = {}, auth = true) {
   if (opts.body && !(opts.body instanceof FormData) && !headers["Content-Type"])
     headers["Content-Type"] = "application/json";
   const resp = await fetch(path, { ...opts, headers });
-  if (resp.status === 401 && auth) { logout(); throw new Error("登录已过期"); }
+  if (resp.status === 401 && auth) { logout(); throw new Error("Session expired"); }
   if (!resp.ok) {
-    let detail = "请求失败 (" + resp.status + ")";
+    let detail = "Request failed (" + resp.status + ")";
     try {
       const j = await resp.json();
       if (j.detail) detail = typeof j.detail === "string" ? j.detail : JSON.stringify(j.detail);
@@ -229,17 +229,17 @@ async function api(path, opts = {}, auth = true) {
   return resp.status === 204 ? null : resp.json();
 }
 
-// ---------------- 认证 ----------------
+// ---------------- auth ----------------
 function setAuthMode(m) {
   authMode = m;
-  $("authTitle").textContent = m === "login" ? "登录" : "注册";
-  $("authSubmit").textContent = m === "login" ? "登录" : "注册";
-  $("authSwitch").textContent = m === "login" ? "没有账号？注册" : "已有账号？登录";
+  $("authTitle").textContent = m === "login" ? "Log in" : "Register";
+  $("authSubmit").textContent = m === "login" ? "Log in" : "Register";
+  $("authSwitch").textContent = m === "login" ? "No account? Register" : "Have an account? Log in";
 }
 $("authSwitch").onclick = () => { setAuthMode(authMode === "login" ? "register" : "login"); msg("authMsg", ""); };
 $("authSubmit").onclick = async () => {
   const em = $("authEmail").value.trim(), pw = $("authPassword").value;
-  if (!em || !pw) return msg("authMsg", "请填写邮箱和密码", true);
+  if (!em || !pw) return msg("authMsg", "Please enter email and password", true);
   try {
     const fd = new FormData();
     fd.append("email", em); fd.append("password", pw);
@@ -262,7 +262,7 @@ function logout() {
 $("logoutBtn").onclick = logout;
 $("logoutBtn2").onclick = logout;
 
-// ---------------- 主界面 ----------------
+// ---------------- main view ----------------
 function enterMain() {
   show("mainView");
   $("userEmail").textContent = email;
@@ -277,10 +277,10 @@ function stopTimers() {
 
 $("tGenomes").addEventListener("change", () => {
   const n = $("tGenomes").files.length;
-  $("genomeHint").textContent = n ? `已选择 ${n} 个文件` : "未选择文件";
+  $("genomeHint").textContent = n ? `${n} file(s) selected` : "No file selected";
 });
 
-// 单步模式切换：显示步骤选择，停用与单步无关的选项
+// single-step mode toggle: show the step selector, disable options unrelated to single-step
 function onScopeChange() {
   const onlyMode = $("tStopAt").value === "only";
   $("onlyRow").classList.toggle("hidden", !onlyMode);
@@ -290,22 +290,22 @@ function onScopeChange() {
 $("tStopAt").addEventListener("change", onScopeChange);
 
 const ONLY_NAMES = {
-  1: "质量评估", 2: "基因预测", 3: "ANI/AAI", 4: "EggNOG 注释", 5: "RGI 耐药基因",
-  6: "OrthoFinder", 7: "MAFFT 比对", 8: "IQ-TREE 建树", 12: "GC 含量报告",
-  41: "代谢热图+COG", 42: "CAZy", 43: "KEGG", 44: "antiSMASH", 55: "CARD 可视化",
-  65: "UpSet 图", 91: "收敛诊断", 92: "先验敏感性", 93: "似然稳定性",
+  1: "QC", 2: "Gene prediction", 3: "ANI/AAI", 4: "EggNOG annotation", 5: "RGI AMR genes",
+  6: "OrthoFinder", 7: "MAFFT alignment", 8: "IQ-TREE tree", 12: "GC content report",
+  41: "Metabolic heatmap+COG", 42: "CAZy", 43: "KEGG", 44: "antiSMASH", 55: "CARD visualization",
+  65: "UpSet plot", 91: "Convergence diagnostics", 92: "Prior sensitivity", 93: "Likelihood stability",
 };
 function scopeText(p) {
-  if (p.only_step) return `仅运行 Step ${p.only_step}（${ONLY_NAMES[p.only_step] || ""}）`;
-  return p.stop_at === 0 ? "全流程" : `止步于 Step ${p.stop_at}`;
+  if (p.only_step) return `Step ${p.only_step} only (${ONLY_NAMES[p.only_step] || ""})`;
+  return p.stop_at === 0 ? "Full pipeline" : `Stop after Step ${p.stop_at}`;
 }
 
 $("submitBtn").onclick = async () => {
   const files = $("tGenomes").files;
-  if (!files.length) return msg("submitMsg", "请选择至少一个基因组 fasta 文件", true);
+  if (!files.length) return msg("submitMsg", "Please select at least one genome fasta file", true);
   const onlyMode = $("tStopAt").value === "only";
   const fd = new FormData();
-  fd.append("name", $("tName").value || "未命名任务");
+  fd.append("name", $("tName").value || "Untitled task");
   fd.append("threads", $("tThreads").value || "8");
   fd.append("stop_at", onlyMode ? "0" : $("tStopAt").value);
   fd.append("only_step", onlyMode ? $("tOnlyStep").value : "0");
@@ -338,15 +338,15 @@ $("submitBtn").onclick = async () => {
       xhr.onload = () => {
         try {
           const j = JSON.parse(xhr.responseText || "{}");
-          xhr.status < 300 ? resolve(j) : reject(new Error(j.detail || "提交失败"));
-        } catch (_) { reject(new Error("服务器响应异常")); }
+          xhr.status < 300 ? resolve(j) : reject(new Error(j.detail || "Submission failed"));
+        } catch (_) { reject(new Error("Invalid server response")); }
       };
-      xhr.onerror = () => reject(new Error("网络错误"));
+      xhr.onerror = () => reject(new Error("Network error"));
       xhr.send(fd);
     });
-    msg("submitMsg", `任务已提交（${r.genome_count} 个基因组），等待 worker 领取。`);
+    msg("submitMsg", `Task submitted (${r.genome_count} genomes), waiting for a worker to claim it.`);
     $("tGenomes").value = ""; $("tCalibration").value = ""; $("tMetadata").value = "";
-    $("genomeHint").textContent = "未选择文件";
+    $("genomeHint").textContent = "No file selected";
     refreshList();
   } catch (e) {
     msg("submitMsg", e.message, true);
@@ -361,11 +361,11 @@ function fmtDuration(row) {
   const end = row.finished_at ? new Date(row.finished_at) : new Date();
   if (row.status === "pending" || !start) return "—";
   const s = Math.max(0, Math.round((end - start) / 1000));
-  return s < 3600 ? `${Math.floor(s / 60)}分${s % 60}秒` : `${Math.floor(s / 3600)}时${Math.floor(s % 3600 / 60)}分`;
+  return s < 3600 ? `${Math.floor(s / 60)}m${s % 60}s` : `${Math.floor(s / 3600)}h${Math.floor(s % 3600 / 60)}m`;
 }
 function fmtTime(iso) { return iso ? iso.replace("T", " ").slice(0, 19) : "—"; }
 
-const STATUS_TEXT = { pending: "排队中", running: "运行中", succeeded: "已完成", failed: "失败" };
+const STATUS_TEXT = { pending: "Queued", running: "Running", succeeded: "Done", failed: "Failed" };
 
 async function refreshList() {
   try {
@@ -377,12 +377,12 @@ async function refreshList() {
       const tr = document.createElement("tr");
       tr.innerHTML = `
         <td><a class="link" data-id="${r.id}">${r.name}</a>
-            <div class="hint">${r.params.genome_count} 个基因组 · ${scopeText(r.params)}${r.params.has_metadata ? " · 含 metadata" : ""}</div></td>
+            <div class="hint">${r.params.genome_count} genomes · ${scopeText(r.params)}${r.params.has_metadata ? " · with metadata" : ""}</div></td>
         <td><span class="badge b-${r.status}">${STATUS_TEXT[r.status] || r.status}</span></td>
         <td class="muted">${fmtTime(r.created_at)}</td>
         <td class="muted">${fmtDuration(r)}</td>
         <td>${["succeeded", "failed"].includes(r.status)
-              ? `<a class="link del" data-id="${r.id}">删除</a>` : ""}</td>`;
+              ? `<a class="link del" data-id="${r.id}">Delete</a>` : ""}</td>`;
       body.appendChild(tr);
     }
     body.querySelectorAll("a[data-id]:not(.del)").forEach((a) => {
@@ -390,7 +390,7 @@ async function refreshList() {
     });
     body.querySelectorAll("a.del").forEach((a) => {
       a.onclick = async () => {
-        if (!confirm("确定删除该任务及其全部数据？")) return;
+        if (!confirm("Delete this task and all its data?")) return;
         try { await api("/api/tasks/" + a.dataset.id, { method: "DELETE" }); refreshList(); }
         catch (e) { alert(e.message); }
       };
@@ -398,7 +398,7 @@ async function refreshList() {
   } catch (_) {}
 }
 
-// ---------------- 任务详情 ----------------
+// ---------------- task detail ----------------
 async function openDetail(id) {
   stopTimers();
   currentDetail = id;
@@ -412,32 +412,32 @@ async function refreshDetail() {
   if (!currentDetail) return;
   try {
     const t = await api("/api/tasks/" + currentDetail);
-    $("dTitle").textContent = `${t.name}（${STATUS_TEXT[t.status] || t.status}）`;
+    $("dTitle").textContent = `${t.name} (${STATUS_TEXT[t.status] || t.status})`;
     const p = t.params;
     const flags = [
       scopeText(p),
-      p.skip_eggnog && "跳过EggNOG", p.skip_rgi && "跳过RGI",
-      p.skip_antismash && "跳过antiSMASH", p.run_analysis && "含下游分析",
-      p.has_calibration && "含校准文件", p.has_metadata && "含metadata",
-      p.outgroup && `外群 ${p.outgroup}`,
+      p.skip_eggnog && "skip EggNOG", p.skip_rgi && "skip RGI",
+      p.skip_antismash && "skip antiSMASH", p.run_analysis && "with downstream analysis",
+      p.has_calibration && "with calibration file", p.has_metadata && "with metadata",
+      p.outgroup && `outgroup ${p.outgroup}`,
     ].filter(Boolean).join(" · ");
     $("dMeta").innerHTML =
-      `<div>线程 ${p.threads} · ${p.genome_count} 个基因组 · ${flags}</div>` +
-      `<div>创建 ${fmtTime(t.created_at)} · 开始 ${fmtTime(t.started_at)} · 结束 ${fmtTime(t.finished_at)}</div>` +
-      (t.error ? `<div style="color:var(--fail);margin-top:6px;">错误：${t.error}</div>` : "") +
-      (t.files.length ? `<div>输入文件：${t.files.map((f) => f.filename).join("、")}</div>` : "");
+      `<div>threads ${p.threads} · ${p.genome_count} genomes · ${flags}</div>` +
+      `<div>created ${fmtTime(t.created_at)} · started ${fmtTime(t.started_at)} · finished ${fmtTime(t.finished_at)}</div>` +
+      (t.error ? `<div style="color:var(--fail);margin-top:6px;">Error: ${t.error}</div>` : "") +
+      (t.files.length ? `<div>Input files: ${t.files.map((f) => f.filename).join(", ")}</div>` : "");
     const acts = [];
     if (t.has_results)
-      acts.push(`<a class="link" href="/api/tasks/${t.id}/results?token=${encodeURIComponent(token)}">下载结果 zip</a>`);
+      acts.push(`<a class="link" href="/api/tasks/${t.id}/results?token=${encodeURIComponent(token)}">Download results zip</a>`);
     $("dActions").innerHTML = acts.join(" &nbsp; ");
-    $("dLog").textContent = t.log || "（暂无日志）";
+    $("dLog").textContent = t.log || "(no log yet)";
     if (t.status === "succeeded" || t.status === "failed") {
       clearInterval(detailTimer); detailTimer = null;
     }
   } catch (_) {}
 }
 
-// 结果下载走带 token 的 fetch（Authorization 头）
+// results download goes through a fetch with token (Authorization header)
 document.addEventListener("click", async (e) => {
   const a = e.target.closest("a");
   if (a && a.href && a.href.includes("/results?token=")) {
@@ -452,11 +452,11 @@ document.addEventListener("click", async (e) => {
       link.download = url.split("/").slice(-2)[0] + "_results.zip";
       link.click();
       URL.revokeObjectURL(link.href);
-    } catch (_) { alert("下载失败"); }
+    } catch (_) { alert("Download failed"); }
   }
 });
 
-// ---------------- 启动 ----------------
+// ---------------- startup ----------------
 if (token) {
   api("/api/me").then((r) => { email = r.email; enterMain(); }).catch(() => {});
 } else {

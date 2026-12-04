@@ -27,7 +27,7 @@ genus_of <- function(x) {
     TRUE ~ "Other relatives")
 }
 
-## ---------- 矩阵 ----------
+## ---------- Matrix ----------
 m     <- read.csv("ARG_combined_matrix.csv", check.names = FALSE)
 genes <- setdiff(names(m), "Genome")
 
@@ -46,11 +46,11 @@ genome_ids <- mat_wide$Genome
 mat <- as.matrix(mat_wide[, keep_genes])
 rownames(mat) <- genome_ids
 mat[is.na(mat)] <- 0
-colnames(mat) <- substr(colnames(mat), 1, 30)   # 截断超长列名
+colnames(mat) <- substr(colnames(mat), 1, 30)   # truncate overly long column names
 
-stopifnot(nrow(mat) > 50, ncol(mat) > 50, sum(mat) > 0)   # 自查
+stopifnot(nrow(mat) > 50, ncol(mat) > 50, sum(mat) > 0)   # self-check
 
-## ---------- 注释 ----------
+## ---------- Annotation ----------
 ann_row <- data.frame(
   MAG   = factor(ifelse(rownames(mat) %in% seagrass_mags,
                         "Seagrass MAG","Other"),
@@ -71,7 +71,7 @@ ann_colors <- list(
                     "#f4a582","#4323c3","#8166ac")),
   Set = c("Core ARG" = "red", "Other hit" = "grey90"))
 
-## ---------- 绘图 ----------
+## ---------- Plot ----------
 ph <- pheatmap(
   mat,
   color = colorRampPalette(c("grey95","#2166ac"))(50),

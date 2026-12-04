@@ -1,31 +1,31 @@
 ############################################################
-## plot_resistance_section.R  (v8, 全程 6 个 seagrass MAG)
-## 耐药机制章节完整出图脚本
-##   Table 3         候选基因汇总 (6 MAG × 4 类别)
-##   Fig 3           三联图: (a)ARG机制 (b)类别堆积 (c)根际基因家族气泡
-##   FigS            内在抗性装备矩阵
-##   TableS          ARG 明细
-##   TableS3a        根际适应家族级汇总矩阵
-##   Dataset 1       根际适应+胁迫MGE 全量基因清单
-##   FigS2           胁迫响应与 MGE 标记矩阵
-## 输入: All_MAGs_candidates_combined.csv / ARG_detail_long.csv
-## 依赖: ggplot2, dplyr, tidyr, tibble, patchwork
-## v8 改动:
-##   1) [关键] mcp 计数修复: union_count 的 Function 匹配加 ignore.case,
-##      mcp 规则补 kw_func="methyl-accepting" -> 图/表/正文统一为 46/41
-##   2) TableS3a "Chemotaxis (che/mcp)" 拆为 MCP 与 Chemotaxis (che) 两行
-##   3) KO 列缺失保护 (删减列后的 CSV 无 KO 列时按基因名/Function 回退)
-##   4) panel(c) 大气泡 (n>15) 加数字标签; size 图例补 50
-##   5) Type IV pilus 规则补 "pilus secretin, pilus biogenesis"
-##   6) amyA/bglX/cheA/acdS/pilA 规则加 Preferred_name 兜底
-##   7) FigS2 行名 "trxB/gor" -> "gor" (候选表中无 trxB, 避免审稿质疑)
+## plot_resistance_section.R  (v8, 6 seagrass MAGs throughout)
+## Complete plotting script for the resistance-mechanism section
+##   Table 3         Candidate-gene summary (6 MAGs × 4 categories)
+##   Fig 3           Triptych: (a)ARG mechanisms (b)category stacking (c)rhizosphere gene-family bubbles
+##   FigS            Intrinsic resistance equipment matrix
+##   TableS          ARG details
+##   TableS3a        Rhizosphere-adaptation family-level summary matrix
+##   Dataset 1       Full gene list of rhizosphere adaptation + stress/MGE
+##   FigS2           Stress-response and MGE marker matrix
+## Input: All_MAGs_candidates_combined.csv / ARG_detail_long.csv
+## Deps : ggplot2, dplyr, tidyr, tibble, patchwork
+## v8 changes:
+##   1) [Key] mcp count fix: Function matching of union_count gains ignore.case,
+##      mcp rule adds kw_func="methyl-accepting" -> figure/table/text unified to 46/41
+##   2) TableS3a "Chemotaxis (che/mcp)" split into MCP and Chemotaxis (che) rows
+##   3) KO-column-missing guard (when the trimmed CSV has no KO column, fall back to gene name/Function)
+##   4) Panel (c) large bubbles (n>15) get numeric labels; size legend adds 50
+##   5) Type IV pilus rule adds "pilus secretin, pilus biogenesis"
+##   6) amyA/bglX/cheA/acdS/pilA rules add Preferred_name fallback
+##   7) FigS2 row name "trxB/gor" -> "gor" (no trxB in the candidate table; avoids reviewer questions)
 ############################################################
 
 suppressPackageStartupMessages({
   library(ggplot2); library(dplyr); library(tidyr); library(tibble); library(patchwork)
 })
 
-## ==================== 配置 ====================
+## ==================== Configuration ====================
 cand_csv <- "All_MAGs_candidates_combined.csv"
 arg_csv  <- "ARG_detail_long.csv"
 
@@ -40,20 +40,20 @@ theme_pub <- theme_bw(base_size = 9) +
         plot.title  = element_text(face = "bold", size = 10),
         legend.title = element_blank())
 
-## ==================== 读取 ====================
+## ==================== Read ====================
 cand <- read.csv(cand_csv, fileEncoding = "UTF-8-BOM", stringsAsFactors = FALSE)
 arg  <- read.csv(arg_csv,  fileEncoding = "UTF-8-BOM", stringsAsFactors = FALSE)
 
 cand$MAG <- sub("^\\s+|\\s+$", "", cand$MAG)
 
-## [v8] KO 列缺失保护: 删减列后的候选表无 KO 列时置 NA 并提示
+## [v8] KO-column-missing guard: when the trimmed candidate table has no KO column, set NA and warn
 if (!"KO" %in% names(cand)) {
-  warning("候选表中无 KO 列, KO 精确匹配规则将自动回退到基因名/Function 匹配")
+  warning("No KO column in the candidate table; KO exact-match rules will automatically fall back to gene-name/Function matching")
   cand$KO <- NA_character_
 }
 
 ############################################################
-## Table 3 —— 候选基因汇总 (6 MAG × 类别)
+## Table 3 — candidate-gene summary (6 MAGs × categories)
 ############################################################
 tab3 <- cand %>%
   filter(MAG %in% REP) %>%
@@ -66,7 +66,7 @@ write.csv(tab3, "Table3_candidate_genes_summary.csv", row.names = FALSE)
 cat("== Table 3 saved ==\n"); print(tab3)
 
 ############################################################
-## 处理组色块条
+## Treatment-group color-strip
 ############################################################
 df_tr <- data.frame(MAG = factor(MAG_ORDER, levels = MAG_ORDER),
                     tr  = factor(TREAT[MAG_ORDER],
@@ -89,7 +89,7 @@ p_tr_lab <- ggplot(df_tr, aes(MAG, 1)) +
   theme(legend.position = "none")
 
 ############################################################
-## Panel (a) —— ARG 机制堆积条形图
+## Panel (a) — ARG mechanism stacked bars
 ############################################################
 mech_keep <- c("antibiotic efflux", "antibiotic target alteration")
 
@@ -118,7 +118,7 @@ p_a <- ggplot(df_a, aes(Genome, n, fill = Mechanism)) +
         legend.key.size = unit(0.35, "cm"))
 
 ############################################################
-## Panel (b) —— 候选基因类别堆积条形图
+## Panel (b) — candidate-gene category stacked bars
 ############################################################
 cat_levels <- c("Norfloxacin_Resistance","SMX_Resistance_Degradation",
                 "Rhizosphere_Adaptation","Stress_MGE")
@@ -150,17 +150,17 @@ p_b <- ggplot(df_b, aes(MAG, n, fill = Category)) +
         legend.key.size = unit(0.35, "cm"))
 
 ############################################################
-## Panel (c) —— 根际适应关键基因 bubble 图
-## [v8] mcp 规则修复: kw_func 补 "methyl-accepting" (Function 列多为
-##      "mcp; methyl-accepting chemotaxis protein", 原 kw_name 规则
-##      因 Preferred_name 为 "-" 而全部落空, 退化为仅 KO 命中 = 13/8)
+## Panel (c) — rhizosphere-adaptation key-gene bubble chart
+## [v8] mcp rule fix: kw_func adds "methyl-accepting" (the Function column mostly reads
+##      "mcp; methyl-accepting chemotaxis protein"; the original kw_name rule
+##      matched nothing because Preferred_name was "-", degrading to KO hits only = 13/8)
 ############################################################
 rhiz <- cand %>% filter(Category == "Rhizosphere_Adaptation", MAG %in% REP)
 
 KEY_GENES <- tribble(
   ~gene          , ~ko      , ~kw_name                , ~kw_func,
   "mcp"          , NA       , "^mcp"                  , "^mcp",
-  "cheA"         , "K03407" , "^cheA"                 , "COG0643",            # [v8] 加 Function 兜底
+  "cheA"         , "K03407" , "^cheA"                 , "COG0643",            # [v8] add Function fallback
   "fla/flg/fli"  , NA       , "^fla|^flg|^fli"        , NA,
   "motA"         , NA       , "^motA$"                , NA,
   "motB"         , NA       , "^motB$"                , NA,
@@ -172,21 +172,21 @@ KEY_GENES <- tribble(
   "vibB"         , "K01252" , "^vibB$"                , NA,
   "viuA"         , NA       , "^viuA$"                , "vibriobactin",
   "viuB"         , NA       , "^viuB$"                , NA,
-  "fhuC"         , NA       , "^fhuC$"                , NA,                  # [v8] 收紧为 fhuC
+  "fhuC"         , NA       , "^fhuC$"                , NA,                  # [v8] tightened to fhuC
   "tnaA"         , "K01667" , "^tnaA$"                , NA,
-  "acdS"         , "K01505" , "^acdS$"                , NA,                  # [v8] 加 name 兜底
+  "acdS"         , "K01505" , "^acdS$"                , NA,                  # [v8] add name fallback
   "chitinase"    , NA       , "chitinase"             , "Chitinase,chitin-binding",
-  "amyA"         , "K01176" , "^amyA|^malS"           , "amylase",           # [v8] NB3bin31 注释为 malS
-  "bglX"         , "K05349" , "^bglX$"                , NA,                  # [v8] 加 name 兜底
+  "amyA"         , "K01176" , "^amyA|^malS"           , "amylase",           # [v8] NB3bin31 annotated as malS
+  "bglX"         , "K05349" , "^bglX$"                , NA,                  # [v8] add name fallback
   "cel9A"        , NA       , "^cel9A"                , "Cellulase N-terminal",
   "pelB"         , NA       , "^pelB$"                , "PelB",
   "GGDEF/EAL"    , NA       , NA                      , "Diguanylate cyclase,phosphodiesterase,GGDEF,EAL",
   "auxin efflux" , NA       , NA                      , "Auxin Efflux Carrier"
 )
 
-## [v8] 并集计数: Function 匹配加 ignore.case
-##      (数据中大小写混用: "Methyl-accepting" / "methyl-accepting",
-##       "Auxin Efflux Carrier" / "auxin" 等, fixed=TRUE 原版会漏配)
+## [v8] Union counting: Function matching gains ignore.case
+##      (mixed casing in the data: "Methyl-accepting" / "methyl-accepting",
+##       "Auxin Efflux Carrier" / "auxin", etc.; the original fixed=TRUE version would miss matches)
 union_count <- function(sub, ko, kw_name, kw_func) {
   idx <- rep(FALSE, nrow(sub))
   if (!is.na(ko))
@@ -196,7 +196,7 @@ union_count <- function(sub, ko, kw_name, kw_func) {
   if (!is.na(kw_func)) {
     pats <- strsplit(kw_func, ",")[[1]]
     idx <- idx | Reduce(`|`, lapply(pats, function(p)
-      grepl(p, sub$Function, ignore.case = TRUE)))        # [v9] 正则模式
+      grepl(p, sub$Function, ignore.case = TRUE)))        # [v9] regex patterns
   }
   sum(idx)
 }
@@ -214,7 +214,7 @@ df_c <- expand.grid(gene = KEY_GENES$gene, MAG = REP,
   mutate(gene = factor(gene, levels = rev(KEY_GENES$gene)),
          MAG  = factor(MAG, levels = REP))
 
-cat("== Panel (c) 计数矩阵 (核对 mcp 应为 46/41) ==\n")
+cat("== Panel (c) count matrix (cross-check: mcp should be 46/41) ==\n")
 print(df_c %>% select(gene, MAG, n) %>%
         pivot_wider(names_from = MAG, values_from = n))
 
@@ -223,10 +223,10 @@ y_faces <- ifelse(rev(KEY_GENES$gene) %in% FAMILY_ROWS, "plain", "italic")
 
 p_c <- ggplot(df_c, aes(MAG, gene, size = n)) +
   geom_point(aes(colour = n), alpha = 0.95) +
-  ## [v8] 大气泡加数字标签, 正文 46/41 直接可读
+  ## [v8] numeric labels on large bubbles; the main-text 46/41 is directly readable
   geom_text(data = df_c %>% filter(n > 15),
             aes(label = n), size = 2.2, colour = "white", fontface = "bold") +
-  scale_size(range = c(1.5, 9), breaks = c(1, 3, 10, 30, 50),          # [v8] 补 50
+  scale_size(range = c(1.5, 9), breaks = c(1, 3, 10, 30, 50),          # [v8] add 50
              name = "Copy number") +
   scale_colour_gradient(low = "#FFFFFF", high = "#08306B",
                         trans = "sqrt", name = "Copy number") +
@@ -241,7 +241,7 @@ p_c <- ggplot(df_c, aes(MAG, gene, size = n)) +
         legend.text      = element_text(size = 7))
 
 ############################################################
-## 组合输出
+## Combined output
 ############################################################
 fig <- (p_a / p_tr_lab + plot_layout(heights = c(8, 1.7))) |
   (p_b / p_tr_lab + plot_layout(heights = c(8, 1.7))) |
@@ -252,8 +252,8 @@ ggsave("Fig_resistance_3panel.pdf", fig, width = 13.5, height = 7.4)
 cat("== Fig_resistance_3panel saved ==\n")
 
 ############################################################
-## FigS —— 内在抗性装备矩阵
-## [v8] 无 KO 列时按 Preferred_name 回退判定
+## FigS — intrinsic resistance equipment matrix
+## [v8] when no KO column exists, fall back to Preferred_name-based determination
 ############################################################
 EQUIP <- c(gyrA="K02469", gyrB="K02470", parC="K02621", parE="K02622",
            acrA="K03585", acrB="K18138", tolC="K12340",
@@ -277,14 +277,14 @@ mat <- expand.grid(gene = names(EQUIP), MAG = REP,
     sub <- cand %>% filter(MAG == .env$MAG)
     has_ko <- sum(!is.na(sub$KO) & sub$KO == ko, na.rm = TRUE) > 0
     has_nm <- sum(grepl(paste0("^", gene, "$"), sub$Preferred_name,
-                        ignore.case = TRUE), na.rm = TRUE) > 0          # [v8] 回退
+                        ignore.case = TRUE), na.rm = TRUE) > 0          # [v8] fallback
     has_ko || has_nm
   }) %>%
   ungroup() %>%
   mutate(gene = factor(gene, levels = rev(names(EQUIP))),
          MAG  = factor(MAG, levels = REP))
 
-cat("== QRDR 四酶 (gyrA/gyrB/parC/parE) 完整性 ==\n")
+cat("== QRDR four enzymes (gyrA/gyrB/parC/parE) completeness ==\n")
 print(mat %>% select(gene, MAG, hit) %>%
         pivot_wider(names_from = MAG, values_from = hit))
 
@@ -324,7 +324,7 @@ ggsave("FigS_resistance_equipment.pdf", p_s_comb,
 cat("== FigS_resistance_equipment saved ==\n")
 
 ############################################################
-## TableS —— ARG 明细表
+## TableS — ARG detail table
 ############################################################
 tabS <- arg %>%
   filter(Is_Seagrass_MAG %in% c("True", "TRUE", TRUE)) %>%
@@ -338,22 +338,22 @@ write.csv(tabS, "TableS_ARG_detail.csv", row.names = FALSE)
 cat("== TableS_ARG_detail saved ==\n")
 
 ############################################################
-## TableS3a —— 根际适应家族级汇总矩阵
-## [v8] "Chemotaxis (che/mcp)" 拆为 MCP 与 Chemotaxis (che) 两行,
-##      MCP 行应与正文 46/41 对应; Type IV pilus 补 secretin/biogenesis
+## TableS3a — rhizosphere-adaptation family-level summary matrix
+## [v8] "Chemotaxis (che/mcp)" split into MCP and Chemotaxis (che) rows;
+##      the MCP row should correspond to the main-text 46/41; Type IV pilus adds secretin/biogenesis
 ############################################################
 FAM_RULES <- tribble(
   ~family                  , ~ko      , ~kw_name                    , ~kw_func,
   "Flagellar (fla/flg/fli)", NA       , "^fla|^flg|^fli"            , NA,
   "MCP (mcp)"              , NA       , "^mcp"                      , "^mcp",
-  "Chemotaxis (che)"       , NA       , "^che"                      , NA,                   # [v8] 新拆分行
+  "Chemotaxis (che)"       , NA       , "^che"                      , NA,                   # [v8] newly split row
   "Motility (mot/pom)"     , NA       , "^mot|^pom"                 , NA,
-  "Type IV pilus"          , "K02650" , "^pil|^fim"                 , "Tfp pilus assembly,Flp pilus,pilus assembly,pilus secretin,pilus biogenesis",  # [v8] 补关键词
+  "Type IV pilus"          , "K02650" , "^pil|^fim"                 , "Tfp pilus assembly,Flp pilus,pilus assembly,pilus secretin,pilus biogenesis",  # [v8] add keywords
   "Vibriobactin cluster"   , NA       , "^ent|^vib|^viu|^fhu"       , NA,
   "ACC deaminase (acdS)"   , "K01505" , "^acdS"                     , NA,
   "Indole (tnaA)"          , "K01667" , "^tnaA"                     , NA,
   "Chitin degradation"     , NA       , "chitinase"                 , "Chitinase,chitin-binding",
-  "Starch (amyA)"          , "K01176" , "^amyA|^malS"               , "amylase",            # [v8] 补 malS
+  "Starch (amyA)"          , "K01176" , "^amyA|^malS"               , "amylase",            # [v8] add malS
   "Cellulose/hemicellulose", "K05349" , "^bglX|^cel9A"              , "Cellulase N-terminal",
   "Pectate lyase (pelB)"   , NA       , "^pelB"                     , "PelB",
   "GGDEF/EAL regulators"   , NA       , NA                          , "Diguanylate cyclase,phosphodiesterase,GGDEF,EAL",
@@ -379,7 +379,7 @@ write.csv(tabS3a, "TableS3a_rhizosphere_family_matrix.csv",
 cat("== TableS3a saved ==\n"); print(tabS3a)
 
 ############################################################
-## Dataset 1 —— 根际适应 & 胁迫/MGE 全量清单
+## Dataset 1 — rhizosphere adaptation & stress/MGE full list
 ############################################################
 tabS3 <- cand %>%
   filter(MAG %in% REP,
@@ -396,24 +396,24 @@ tabS3 <- cand %>%
 write.csv(tabS3, "Supplementary_Dataset1_candidate_genes_full.csv",
           row.names = FALSE)
 
-## ==================== 控制台核对正文关键数字 ====================
-cat("== per-MAG rhizosphere gene counts (核对 193) ==\n")
+## ==================== Console cross-check of key main-text numbers ====================
+cat("== per-MAG rhizosphere gene counts (cross-check: 193) ==\n")
 print(tabS3 %>% filter(Category == "Rhizosphere_Adaptation") %>%
         count(MAG, name = "n_rhizosphere"))
 
-## [v9] MCP 专项核对: 口径改为 Function 以 mcp 开头的行
-cat("== MCP 计数核对 (正文 46/41; 口径 = Function 以 'mcp' 开头 ∪ Preferred_name=mcp) ==\n")
+## [v9] MCP-specific cross-check: convention changed to rows whose Function starts with mcp
+cat("== MCP count cross-check (main text 46/41; convention = Function starting with 'mcp' ∪ Preferred_name=mcp) ==\n")
 print(rhiz %>%
         mutate(is_mcp = grepl("^mcp", Function, ignore.case = TRUE) |
                  grepl("^mcp$", Preferred_name, ignore.case = TRUE)) %>%
         group_by(MAG) %>% summarise(n_mcp = sum(is_mcp)))
 
-cat("== SA2bin9 独有 Plasmid_Mediated_Resistance (qnr) ==\n")
+cat("== SA2bin9-unique Plasmid_Mediated_Resistance (qnr) ==\n")
 print(cand %>% filter(MAG == "SA2bin9",
                       Subcategory == "Plasmid_Mediated_Resistance") %>%
         select(Gene_ID, KO, Function, Preferred_name))
 
-cat("== SA4bin29 vs SA2bin9 Stress/MGE 关键词速查 (核对 cas 3/1, IS 15/14, phage 9/6) ==\n")
+cat("== SA4bin29 vs SA2bin9 Stress/MGE keyword quick check (cross-check: cas 3/1, IS 15/14, phage 9/6) ==\n")
 print(tabS3 %>% filter(MAG %in% c("SA4bin29","SA2bin9"),
                        Category == "Stress_MGE") %>%
         mutate(is_cas   = grepl("cas", Gene, ignore.case = TRUE),
@@ -423,18 +423,18 @@ print(tabS3 %>% filter(MAG %in% c("SA4bin29","SA2bin9"),
         group_by(MAG) %>%
         summarise(cas = sum(is_cas), IS = sum(is_IS), phage = sum(is_phage)))
 
-cat("== acdS 分布 (核对 'CA1bin6 是唯一携带者') ==\n")
+cat("== acdS distribution (cross-check: 'CA1bin6 is the only carrier') ==\n")
 print(cand %>% filter((!is.na(KO) & KO == "K01505") |
                         grepl("^acdS$", Preferred_name, ignore.case = TRUE)) %>%
         count(MAG))
 
-cat("== folA/folP 分布 ==\n")
+cat("== folA/folP distribution ==\n")
 print(cand %>% filter((!is.na(KO) & KO %in% c("K00287","K00796")) |
                         grepl("^fol[AP]$", Preferred_name, ignore.case = TRUE)) %>%
         mutate(gene = ifelse(!is.na(KO) & KO == "K00287", "folA", "folP")) %>%
         count(MAG, gene))
 
-cat("== vibriobactin 簇完整性 ==\n")
+cat("== vibriobactin cluster completeness ==\n")
 print(tabS3 %>% filter(MAG %in% c("SA4bin29","SA2bin9"),
                        grepl("ent|vib|viu|fhu", Gene, ignore.case = TRUE)) %>%
         select(MAG, Gene, KO, Function))
@@ -442,9 +442,9 @@ print(tabS3 %>% filter(MAG %in% c("SA4bin29","SA2bin9"),
 cat("== Supplementary_Dataset1 saved ==\n")
 
 ############################################################
-## FigS2 —— 胁迫响应与 MGE 标记矩阵
-## [v8] 行名 "trxB/gor (redox)" -> "gor (redox)":
-##      两份候选表全文均无 trxB 条目, 保留 trxB 会被审稿人要求出示数据
+## FigS2 — stress-response and MGE marker matrix
+## [v8] row name "trxB/gor (redox)" -> "gor (redox)":
+##      neither candidate table contains any trxB entry; keeping trxB would invite reviewers to demand data
 ############################################################
 mge <- tabS3 %>% filter(Category == "Stress_MGE")
 
@@ -456,7 +456,7 @@ MGE_RULES <- tribble(
   "recA (SOS repair)"        , "^recA$",
   "sodA/B (SOD)"             , "^sod[AB]",
   "katG/E (catalase)"        , "^kat[GE]",
-  "gor (redox)"              , "^gor$"                        # [v8] 原 "trxB/gor"
+  "gor (redox)"              , "^gor$"                        # [v8] originally "trxB/gor"
 )
 
 mge_count <- function(mag, pat) {
@@ -474,7 +474,7 @@ mat2 <- expand.grid(marker = MGE_RULES$marker, MAG = REP,
   mutate(marker = factor(marker, levels = rev(MGE_RULES$marker)),
          MAG    = factor(MAG, levels = REP))
 
-cat("== FigS2 计数矩阵 ==\n")
+cat("== FigS2 count matrix ==\n")
 print(mat2 %>% select(marker, MAG, n) %>%
         pivot_wider(names_from = MAG, values_from = n))
 

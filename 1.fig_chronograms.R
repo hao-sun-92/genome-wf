@@ -1,12 +1,12 @@
 #!/usr/bin/env Rscript
-# fig_chronograms.R (v7) — 五属 MCMCtree 定年树拼板
-# · 面板标题 = 属名全称
-# · 时间轴：树上方手动比例尺（只在 0→root_age 范围内，不侵入 tip 标签区），单位 (Ma) 只标一次
-# · tip 标签：属名 + 种加词/sp编号 + Revised strain ID，MAG 加粗 + " *"
+# fig_chronograms.R (v7) — Five-genus MCMCtree dated-tree panel
+# · Panel title = full genus name
+# · Time axis: manual scale bar above the tree (only within 0→root_age, not intruding into the tip-label area); unit (Ma) labeled only once
+# · Tip labels: genus + species epithet/sp number + Revised strain ID; MAGs bold + " *"
 suppressMessages({library(ggtree); library(ggplot2); library(patchwork); library(ape)})
 
 base   <- "E:/Linux_wf/1.2026"
-dirs   <- c(Photobacterium = "0.Photobacterium/P_round2_results",   # ← 键 = 属名全称
+dirs   <- c(Photobacterium = "0.Photobacterium/P_round2_results",   # <- key = full genus name
             `GCA-2746365`  = "2.GCA-2746365/GCA_round2_results",
             `Sva-25`       = "1.Sva-25/S_round2_results",
             `SZUA-186`     = "4.SZUA-186/SZU_round2_results",
@@ -14,7 +14,7 @@ dirs   <- c(Photobacterium = "0.Photobacterium/P_round2_results",   # ← 键 = 
 OUTDIR <- "E:/Linux_wf/1.2026/mcmctree_cafe_BAMM"
 dir.create(OUTDIR, showWarnings = FALSE, recursive = TRUE)
 
-## ---------- metadata（与 genus_tree.R 同源） ----------
+## ---------- metadata (same source as genus_tree.R) ----------
 meta <- read.delim(file.path(base, "metadata.tsv"), stringsAsFactors = FALSE,
                    check.names = FALSE, quote = "\"")
 names(meta)[names(meta) == "Species name"]      <- "Species_name"
@@ -26,7 +26,7 @@ make_figlabel <- function(df) {
   paste0(df$Genus, " ", sp, " ", df$Revised_strain_ID)
 }
 
-## ---------- 自动拟合 xlim（移植自 genus_tree.R） ----------
+## ---------- Auto-fit xlim (ported from genus_tree.R) ----------
 fit_xlim_t <- function(p, labels, geom_size = 2.4, panel_width = 4, extra = 0.04) {
   d  <- max(p$data$x, na.rm = TRUE)
   pt <- geom_size * 2.845
@@ -37,7 +37,7 @@ fit_xlim_t <- function(p, labels, geom_size = 2.4, panel_width = 4, extra = 0.04
   d / (1 - min(w_in / panel_in, 0.9)) + d * extra
 }
 
-## ---------- MCMCtree FigTree.tre 解析 ----------
+## ---------- MCMCtree FigTree.tre parsing ----------
 read_mcmctree_fig <- function(f) {
   txt <- paste(readLines(f, warn = FALSE), collapse = "")
   i1 <- regexpr("\\(", txt); t1 <- substr(txt, i1, nchar(txt))
@@ -79,7 +79,7 @@ read_mcmctree_fig <- function(f) {
   list(tree = tr, hpd = hpd, root_age = root_age)
 }
 
-## ---------- 逐属作图 ----------
+## ---------- Per-genus plotting ----------
 fig_w <- 20; panel_w <- fig_w / 5
 plts <- list(); ntip_max <- 0
 
@@ -88,11 +88,11 @@ for (g in names(dirs)) {
   obj <- read_mcmctree_fig(f)
   tr  <- obj$tree
   nt  <- Ntip(tr)
-  cat(sprintf("  %-15s tips=%2d  HPD节点=%2d  根龄≈%.1f Ma\n",
+  cat(sprintf("  %-15s tips=%2d  HPD nodes=%2d  root age=%.1f Ma\n",
               g, nt, nrow(obj$hpd), obj$root_age))
   ntip_max <- max(ntip_max, nt)
   
-  ## metadata 匹配
+  ## metadata matching
   sub_meta <- meta[match(tr$tip.label, meta$Abbreviation), ]
   stopifnot(!any(is.na(sub_meta$Abbreviation)))
   sub_meta <- sub_meta[, c("Abbreviation", setdiff(names(sub_meta), "Abbreviation"))]
@@ -102,7 +102,7 @@ for (g in names(dirs)) {
   
   p <- ggtree(tr, size = 0.6, ladderize = FALSE) %<+% sub_meta
   
-  ## HPD 条 → 树坐标系（节点画在 x = root_age − age）
+  ## HPD bars -> tree coordinates (nodes drawn at x = root_age − age)
   idx <- match(p$data$node, obj$hpd$node)
   p$data$hpd_xmin <- obj$root_age - obj$hpd$hpd_hi[idx]
   p$data$hpd_xmax <- obj$root_age - obj$hpd$hpd_lo[idx]
@@ -110,11 +110,11 @@ for (g in names(dirs)) {
   labs_all <- ifelse(sub_meta$is_mag, paste0(sub_meta$FigLabel, " *"), sub_meta$FigLabel)
   xlim_end <- fit_xlim_t(p, labs_all, geom_size = 2.4, panel_width = panel_w)
   
-  ## ---------- 时间比例尺（底部；y 范围按比例锁定，五面板位置一致） ----------
+  ## ---------- Time scale bar (bottom; y range locked proportionally, consistent position across the five panels) ----------
   tb <- scales::pretty_breaks(n = 4)(c(0, obj$root_age))
   tb <- tb[tb >= 0 & tb <= obj$root_age]
-  y_span <- nt + 6                                   # 统一的 y 坐标预算
-  by_y   <- -y_span * 0.025                          # 比例尺：树底下方 4.5% 处
+  y_span <- nt + 6                                   # unified y coordinate budget
+  by_y   <- -y_span * 0.025                          # scale bar: 4.5% below the tree bottom
   tick_h <- y_span * 0.005
   lab_hj <- rep(0.5, length(tb))
   lab_hj[1] <- 0; lab_hj[length(lab_hj)] <- 1
@@ -126,7 +126,7 @@ for (g in names(dirs)) {
                     fontface = ifelse(is_mag, "bold", "italic")),
                 size = 2.4, align = TRUE, linesize = 0.15,
                 offset = obj$root_age * 0.006) +
-    ## 比例尺主干：x=0(根/最老) → x=root_age(现在)，与树左右边缘严格对齐
+    ## Scale-bar spine: x=0 (root/oldest) -> x=root_age (present), strictly aligned with the tree edges
     annotate("segment", x = 0, xend = obj$root_age, y = by_y, yend = by_y,
              linewidth = 0.4, color = "black") +
     annotate("segment", x = tb, xend = tb, y = by_y, yend = by_y + tick_h,
@@ -139,12 +139,12 @@ for (g in names(dirs)) {
     scale_color_manual(values = c(`FALSE` = "black", `TRUE` = "black"),
                        guide = "none") +
     scale_x_continuous(limits = c(0, xlim_end), expand = c(0, 0)) +
-    ## ★ 关键：y 范围锁定为固定比例，比例尺位置不再随 tip 数漂移
+    ## ★ Key: y range locked to a fixed ratio so the scale-bar position no longer drifts with tip count
     scale_y_continuous(limits = c(by_y - tick_h * 9, nt + 2), expand = c(0, 0)) +
     theme_tree() +
     ggtitle(g)
   
-  ## 海草 MAG 的 MRCA 红菱形
+  ## Red diamond at the MRCA of seagrass MAGs
   mag_tips <- tr$tip.label[sub_meta$is_mag]
   plts[[g]] <- p
 }
@@ -153,4 +153,4 @@ wrap_plots(plts, nrow = 1) + plot_annotation(tag_levels = "A")
 fig_h <- max(4.5, ntip_max * 0.28) + 1.2
 ggsave(file.path(OUTDIR, "fig_chronograms.pdf"),
        width = fig_w, height = fig_h, limitsize = FALSE)
-message("✔ fig_chronograms.pdf 已保存至 ", OUTDIR)
+message("✔ fig_chronograms.pdf saved to ", OUTDIR)

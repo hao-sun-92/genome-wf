@@ -1,4 +1,4 @@
-"""e2e_test.py — 平台端到端联调脚本（配合 worker --mock）"""
+"""e2e_test.py — platform end-to-end integration test script (works with worker --mock)"""
 import io
 import sys
 import time
@@ -18,7 +18,7 @@ def make_fasta(name: str, n_genes: int = 20) -> bytes:
 
 
 def ensure_user(email: str, password: str) -> str:
-    """注册或登录，返回 token（测试可重复运行）"""
+    """Register or log in, return the token (the test is rerunnable)"""
     r = requests.post(f"{BASE}/api/auth/register",
                       data={"email": email, "password": password})
     if r.status_code == 200:
@@ -36,85 +36,85 @@ def main() -> int:
         print(("✔" if cond else "✖"), name, detail if not cond else "")
         ok, fail = ok + cond, fail + (not cond)
 
-    # 1. 注册 + 重复注册应 409
+    # 1. register + duplicate registration should return 409
     r = requests.post(f"{BASE}/api/auth/register",
                       data={"email": "e2e@test.com", "password": "password123"})
     token_fresh = r.status_code == 200
-    check("注册", token_fresh or r.json().get("detail") == "该邮箱已注册", r.text)
+    check("register", token_fresh or r.json().get("detail") == "This email is already registered", r.text)
     r2 = requests.post(f"{BASE}/api/auth/register",
                        data={"email": "e2e@test.com", "password": "password123"})
-    check("重复注册返回 409", r2.status_code == 409, r2.text)
+    check("duplicate registration returns 409", r2.status_code == 409, r2.text)
 
-    # 2. 登录错误密码应 401；正确密码成功
+    # 2. login with wrong password should 401; correct password succeeds
     r = requests.post(f"{BASE}/api/auth/login",
                       data={"email": "e2e@test.com", "password": "wrongpass1"})
-    check("错误密码 401", r.status_code == 401, r.text)
+    check("wrong password 401", r.status_code == 401, r.text)
     token = ensure_user("e2e@test.com", "password123")
     auth = {"Authorization": "Bearer " + token}
 
-    # 0. 清理历史残留任务，保证测试确定性
+    # 0. clean up leftover tasks from previous runs to keep the test deterministic
     for t in requests.get(f"{BASE}/api/tasks", headers=auth).json():
         if t["status"] != "running":
             requests.delete(f"{BASE}/api/tasks/{t['id']}", headers=auth)
 
-    # 3. 未登录访问任务列表应 401
+    # 3. accessing the task list without login should 401
     r = requests.get(f"{BASE}/api/tasks")
-    check("未登录 401", r.status_code == 401, r.text)
+    check("no login 401", r.status_code == 401, r.text)
 
-    # 4. 创建任务（2 个基因组 + 校准文件）
+    # 4. create task (2 genomes + calibration file)
     files = [("genomes", ("SYN1.fna", make_fasta("SYN1"), "text/plain")),
              ("genomes", ("SYN2.fna", make_fasta("SYN2"), "text/plain"))]
     cal = b"#Type\tTargets\tCalibration\noutgroup\tSYN2\t\nroot\troot\t>1<60\n"
     r = requests.post(f"{BASE}/api/tasks", headers=auth,
-                      data={"name": "E2E联调", "threads": "4", "stop_at": "1",
+                      data={"name": "E2E integration", "threads": "4", "stop_at": "1",
                             "skip_eggnog": "true", "outgroup": "SYN2",
                             "run_analysis": "false"},
                       files=files + [("calibration", ("calibration.tsv", cal, "text/plain"))])
-    check("创建任务", r.status_code == 200, r.text)
+    check("create task", r.status_code == 200, r.text)
     task_id = r.json()["task_id"]
 
-    # 5. 任务出现在列表中且状态 pending
+    # 5. the task appears in the list with status pending
     r = requests.get(f"{BASE}/api/tasks", headers=auth)
     row = next(t for t in r.json() if t["id"] == task_id)
-    check("列表含新任务 pending", row["status"] == "pending", str(row))
+    check("list contains new task pending", row["status"] == "pending", str(row))
 
-    # 6. 用户 A 看不到用户 B 的任务
+    # 6. user A cannot see user B's tasks
     other_token = ensure_user("e2e-other@test.com", "password123")
     other_auth = {"Authorization": "Bearer " + other_token}
     r = requests.get(f"{BASE}/api/tasks/{task_id}", headers=other_auth)
-    check("跨用户隔离 404", r.status_code == 404, r.text)
+    check("cross-user isolation 404", r.status_code == 404, r.text)
 
-    # 7. worker token 错误应 401
+    # 7. a wrong worker token should 401
     r = requests.post(f"{BASE}/api/worker/claim",
                       headers={"X-Worker-Token": "bad"}, data={"worker_id": "x"})
-    check("worker 错误 token 401", r.status_code == 401, r.text)
+    check("worker bad token 401", r.status_code == 401, r.text)
 
-    # 7.5 单步模式 + metadata 上传
+    # 7.5 single-step mode + metadata upload
     meta_csv = b"Genome,Is_Rep\nSYN1,1\nSYN2,0\n"
     r = requests.post(f"{BASE}/api/tasks", headers=auth,
-                      data={"name": "单步联调", "threads": "4", "stop_at": "0",
+                      data={"name": "Single-step test", "threads": "4", "stop_at": "0",
                             "only_step": "41"},
                       files=[("genomes", ("SYN1.fna", make_fasta("SYN1"), "text/plain")),
                              ("metadata", ("metadata.csv", meta_csv, "text/plain"))])
-    check("创建单步任务", r.status_code == 200, r.text)
+    check("create single-step task", r.status_code == 200, r.text)
     only_task = r.json()["task_id"]
     r = requests.get(f"{BASE}/api/tasks/{only_task}", headers=auth)
     p = r.json()["params"]
-    check("单步参数入库", p["only_step"] == 41 and p["stop_at"] == 0
+    check("single-step params persisted", p["only_step"] == 41 and p["stop_at"] == 0
           and p["has_metadata"], str(p))
     r = requests.post(f"{BASE}/api/tasks", headers=auth,
                       data={"name": "bad", "only_step": "99"},
                       files=[("genomes", ("SYN1.fna", make_fasta("SYN1"), "text/plain"))])
-    check("非法单步编号 400", r.status_code == 400, r.text)
+    check("invalid single-step number 400", r.status_code == 400, r.text)
 
-    # build_cmd 单元验证：--only 与 --metadata 正确进入命令行
+    # build_cmd unit check: --only and --metadata enter the command line correctly
     from worker import build_cmd
     cmd = build_cmd(Path(".") / "x", {"params": p}, Path("in"), Path("run"))
-    check("build_cmd 含 --only 41", "--only" in cmd and cmd[cmd.index("--only") + 1] == "41", str(cmd))
-    check("build_cmd 含 --metadata", str(Path("in") / "metadata.csv") in " ".join(cmd), str(cmd))
+    check("build_cmd contains --only 41", "--only" in cmd and cmd[cmd.index("--only") + 1] == "41", str(cmd))
+    check("build_cmd contains --metadata", str(Path("in") / "metadata.csv") in " ".join(cmd), str(cmd))
     requests.delete(f"{BASE}/api/tasks/{only_task}", headers=auth)
 
-    print("-- 启动 mock worker（--once）--")
+    print("-- launching mock worker (--once) --")
     import subprocess
     wt = open("data/worker_token.txt").read().strip()
     wr = subprocess.run(
@@ -124,28 +124,28 @@ def main() -> int:
         capture_output=True, text=True, timeout=300, encoding="utf-8", errors="replace")
     print(wr.stdout[-1500:] if wr.stdout else "", wr.stderr[-500:] if wr.stderr else "")
 
-    # 8. 任务变为 succeeded 且有日志
+    # 8. the task becomes succeeded and has logs
     time.sleep(1)
     r = requests.get(f"{BASE}/api/tasks/{task_id}", headers=auth)
     t = r.json()
-    check("任务成功", t["status"] == "succeeded", str(t["status"]) + " / " + str(t.get("error")))
-    check("日志已上传", "[mock] all done" in t.get("log", ""), t.get("log", "")[-300:])
-    check("结果 zip 存在", t["has_results"], "")
+    check("task succeeded", t["status"] == "succeeded", str(t["status"]) + " / " + str(t.get("error")))
+    check("log uploaded", "[mock] all done" in t.get("log", ""), t.get("log", "")[-300:])
+    check("results zip exists", t["has_results"], "")
 
-    # 9. 下载结果 zip 并校验内容
+    # 9. download the results zip and verify contents
     r = requests.get(f"{BASE}/api/tasks/{task_id}/results", headers=auth)
-    check("下载结果 200", r.status_code == 200, str(r.status_code))
+    check("download results 200", r.status_code == 200, str(r.status_code))
     with zipfile.ZipFile(io.BytesIO(r.content)) as zf:
         names = zf.namelist()
-    check("zip 含 summary.txt", any(n.endswith("summary.txt") for n in names), str(names))
+    check("zip contains summary.txt", any(n.endswith("summary.txt") for n in names), str(names))
 
-    # 10. 删除任务
+    # 10. delete the task
     r = requests.delete(f"{BASE}/api/tasks/{task_id}", headers=auth)
-    check("删除任务", r.status_code == 200, r.text)
+    check("delete task", r.status_code == 200, r.text)
     r = requests.get(f"{BASE}/api/tasks/{task_id}", headers=auth)
-    check("删除后 404", r.status_code == 404, r.text)
+    check("after delete 404", r.status_code == 404, r.text)
 
-    print(f"\n结果: {ok} 通过 / {fail} 失败")
+    print(f"\nResult: {ok} passed / {fail} failed")
     return 1 if fail else 0
 
 

@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
-# kegg_genus_mag.py — 属内海草MAG功能特征描述（KEGG KO矩阵 → 热图 + 特征表）
+# kegg_genus_mag.py — Functional characterization of seagrass MAGs within a genus (KEGG KO matrix → heatmap + feature table)
 #
-# 热图编码方案（v3, 无纹理版）:
-#   色条颜色 = 三大代谢类别 (Carbon=蓝 / Nitrogen=橙 / Sulfur=绿), 纯色
-#   块内文字 = C01../N01../S01.. 竖排编码, 跨属稳定, 与图例一一对应
-#   图例     = 完整编码表（C01-C15 / N01-N06 / S01-S06 全部列出）,
-#              在场 = 大类纯色块; 缺席 = 灰色块 + (absent) 标注
-#   → 编号连续无跳号; 缺席一目了然且语义明确; 跨图对照编码恒定
+# Heatmap encoding scheme (v3, texture-free version):
+#   Color strip color = three major metabolic categories (Carbon=blue / Nitrogen=orange / Sulfur=green), solid color
+#   Text inside blocks = C01../N01../S01.. vertical codes, stable across genera, one-to-one with the legend
+#   Legend     = complete code table (all of C01-C15 / N01-N06 / S01-S06 listed),
+#              present = solid color block of the major category; absent = gray block + (absent) label
+#   → Consecutive numbering with no gaps; absence is obvious at a glance and semantically clear; codes remain constant across figures
 #
-# v3.1 Adobe Illustrator 兼容性修复:
-#   1. pdf.fonttype=42 (TrueType 字体, 避免 Type3 乱码)
-#   2. 热图 imshow 栅格化 (set_rasterized), AI 中为整体位图, 不会错位
-#   3. 删除 path_effects (withStroke 在 AI 中导致描边路径错乱)
-#   4. 去掉所有 alpha 半透明 (axvline 虚线、图例底框), 避免 transparency group
-#   5. 色条白边加粗 0.6→0.8, 避免 AI 对细描边的解释偏差
+# v3.1 Adobe Illustrator compatibility fixes:
+#   1. pdf.fonttype=42 (TrueType fonts, avoids Type3 garbled text)
+#   2. Heatmap imshow rasterized (set_rasterized), rendered as one bitmap in AI, no misalignment
+#   3. Removed path_effects (withStroke causes stroke path corruption in AI)
+#   4. Removed all alpha transparency (axvline dashed lines, legend frame), avoids transparency group
+#   5. Color strip white border thickened 0.6→0.8, avoids AI misinterpretation of thin strokes
 
-# ─── 配置区 ─────────────────────────────────────────────────────
+# ─── Configuration section ─────────────────────────────────────────────────────
 import sys, os, re, glob
 import pandas as pd
 import numpy as np
@@ -25,15 +25,15 @@ import matplotlib.pyplot as plt
 import matplotlib.patches as mpatches
 import matplotlib as mpl
 
-mpl.rcParams['pdf.fonttype'] = 42    # 保留，PDF 备用
-mpl.rcParams['svg.fonttype'] = 'path'   # ← 新增: 文字转轮廓路径
+mpl.rcParams['pdf.fonttype'] = 42    # kept, fallback for PDF
+mpl.rcParams['svg.fonttype'] = 'path'   # ← new: convert text to outline paths
 
-WF_DIR = r"/mnt/e/Linux_wf/1.2026/eggnog_cazy"       # genome_wf.py 所在目录
-DATA_DIR = r"/mnt/e/Linux_wf/1.2026/eggnog_cazy"     # 5份KO矩阵所在目录
+WF_DIR = r"/mnt/e/Linux_wf/1.2026/eggnog_cazy"       # directory containing genome_wf.py
+DATA_DIR = r"/mnt/e/Linux_wf/1.2026/eggnog_cazy"     # directory containing the 5 KO matrices
 OUT_DIR = os.path.join(DATA_DIR, "04c_kegg_genus_mag")
 
-MAG_PATTERNS = [r"bin\d+$"]   # 海草MAG命名规则（bin 结尾），可加条目
-OUTGROUPS = ["P_aeru", "M_purp", "V_chol", "S_onei", "E_sedi"]  # 外群缩写
+MAG_PATTERNS = [r"bin\d+$"]   # seagrass MAG naming rule (ending with bin); more entries can be added
+OUTGROUPS = ["P_aeru", "M_purp", "V_chol", "S_onei", "E_sedi"]  # outgroup abbreviations
 
 KO_FILES = {
     "Photobacterium": "Photobacterium_KEGG_KO_Count_Matrix.csv",
@@ -51,15 +51,15 @@ EGGNOG_DIRS = [
     "/mnt/e/Linux_wf/1.2026/4.SZUA-186/SZU_round2_results/04_eggnog",
 ]
 
-# 三大代谢类别纯色 + 编码前缀
+# Solid colors of the three major metabolic categories + code prefixes
 METATYPE_COLORS = {
-    "Carbon":   "#2E6DB4",   # 蓝
-    "Nitrogen": "#D2691E",   # 橙
-    "Sulfur":   "#1E8449",   # 绿
+    "Carbon":   "#2E6DB4",   # blue
+    "Nitrogen": "#D2691E",   # orange
+    "Sulfur":   "#1E8449",   # green
 }
 META_LETTER = {"Carbon": "C", "Nitrogen": "N", "Sulfur": "S"}
 
-# 色条块高度（需容纳竖排编码文字）
+# Height of color strip blocks (must fit vertical code text)
 STRIP_H_MIN = 0.8
 # ────────────────────────────────────────────────────────────────
 
@@ -69,20 +69,20 @@ from genome_wf import METABOLISM_KO_GENES
 os.makedirs(OUT_DIR, exist_ok=True)
 meta_types = list(METABOLISM_KO_GENES.keys())
 
-# ─── 全局稳定编码（模块级一次生成, 跨属恒定）────────────────────
+# ─── Globally stable codes (generated once at module level, constant across genera) ────────────────
 # SUB_CODE[("Carbon","citrate_cycle")] = "C02"
 SUB_CODE = {}
 for _meta in meta_types:
     for _i, _sp in enumerate(METABOLISM_KO_GENES[_meta], 1):
         SUB_CODE[(_meta, _sp)] = f"{META_LETTER[_meta]}{_i:02d}"
 
-# 全部子通路完整列表（用于完整图例）
+# Complete list of all sub-pathways (for the full legend)
 ALL_SUBS = [(m, sp) for m in meta_types for sp in METABOLISM_KO_GENES[m]]
 
-# ─── KO -> (gene_name, function) 名称查找表 ─────────────────────
+# ─── KO -> (gene_name, function) name lookup table ─────────────
 def build_ko_name_lookup(eggnog_dirs):
-    """列序 (eggNOG-mapper v2, 0-indexed): p[7]=Description p[8]=Preferred_name p[11]=KEGG_ko
-    补全策略: 首次记录; 后续仅回填空缺的 Gene_Name / Function。"""
+    """Column order (eggNOG-mapper v2, 0-indexed): p[7]=Description p[8]=Preferred_name p[11]=KEGG_ko
+    Backfill strategy: record on first occurrence; afterwards only fill in missing Gene_Name / Function."""
     lookup = {}
     for eggnog_dir in eggnog_dirs:
         for f in sorted(glob.glob(os.path.join(eggnog_dir, "*.emapper.annotations"))):
@@ -107,9 +107,9 @@ def build_ko_name_lookup(eggnog_dirs):
                         lookup[ko] = (old[0], func)
     return lookup
 
-print("正在构建 KO 名称查找表 ...")
+print("Building KO name lookup table ...")
 KO_LOOKUP = build_ko_name_lookup(EGGNOG_DIRS)
-print(f"KO 名称查找表: {len(KO_LOOKUP)} 个 KO 已加载")
+print(f"KO name lookup table: {len(KO_LOOKUP)} KOs loaded")
 
 def classify(name):
     base = re.sub(r'^\d+_', '', name)
@@ -121,18 +121,18 @@ def classify(name):
 
 ROW_COLORS = {"seagrass_MAG": "#E8B33A", "outgroup": "#999999", "reference": "#4C72B0"}
 
-# ─── 主循环 ─────────────────────────────────────────────────────
+# ─── Main loop ─────────────────────────────────────────────────────
 for genus, fname in KO_FILES.items():
     d = pd.read_csv(os.path.join(DATA_DIR, fname), index_col=0)
     sub = d.sort_index()
     group = pd.Series([classify(i) for i in sub.index], index=sub.index)
 
-    # 列顺序: 按子通路块迭代生成 —— 每个子通路的列从构造上连续,
-    # 编码/色条/边界线/图例共用同一份块定义, 结构上不可能错位。
-    # 首归属规则: 一个 KO 出现在多个子通路时, 归入字典迭代顺序中靠前的那个。
+    # Column order: generated by iterating over sub-pathway blocks — each sub-pathway's columns are contiguous by construction;
+    # codes/strips/boundaries/legend share the same block definitions, so structural misalignment is impossible.
+    # First-assignment rule: a KO appearing in multiple sub-pathways goes to the earliest one in dict iteration order.
     cols_sorted = []
     used = set()
-    sub_order_in_fig = []   # 本图实际出现的子通路块, 按列顺序
+    sub_order_in_fig = []   # sub-pathway blocks actually present in this figure, in column order
     block_cols = {}         # (meta, sp) -> [col_index, ...]
     for meta in meta_types:
         for sp, kos in METABOLISM_KO_GENES[meta].items():
@@ -140,7 +140,7 @@ for genus, fname in KO_FILES.items():
             if not blk:
                 continue
             used.update(blk)
-            blk.sort()          # 块内 KO 按编号排序
+            blk.sort()          # sort KOs within a block by number
             start = len(cols_sorted)
             cols_sorted.extend(blk)
             block_cols[(meta, sp)] = list(range(start, len(cols_sorted)))
@@ -149,7 +149,7 @@ for genus, fname in KO_FILES.items():
     pa = (sub > 0).astype(int)
     present = set(sub_order_in_fig)
 
-    # 4) MAG 特有 / 缺失 KO 表
+    # 4) MAG-specific / missing KO table
     mag_rows = sub.index[group == "seagrass_MAG"]
     ref_rows = sub.index[group == "reference"]
     recs = []
@@ -170,7 +170,7 @@ for genus, fname in KO_FILES.items():
                                  "Reference_present": f"{ref_n}/{len(ref_rows)}"})
     pd.DataFrame(recs).to_csv(os.path.join(OUT_DIR, f"{genus}_MAG_feature_KOs.csv"), index=False)
 
-    # 5) 子通路完整性对比表
+    # 5) Sub-pathway completeness comparison table
     sub_path_stats = []
     for meta, subs in METABOLISM_KO_GENES.items():
         for sp, kos in subs.items():
@@ -183,7 +183,7 @@ for genus, fname in KO_FILES.items():
                 "Reference_mean_pct": round(pa.loc[ref_rows, kset].mean().mean()*100, 1) if len(ref_rows) else np.nan})
     pd.DataFrame(sub_path_stats).to_csv(os.path.join(OUT_DIR, f"{genus}_subpathway_completeness.csv"), index=False)
 
-    # 6) 热图（色=大类纯色, 编码=块内竖排文字; 图例=完整编码表）
+    # 6) Heatmap (color = solid major-category color, codes = vertical text inside blocks; legend = complete code table)
     n_g, n_k = pa.shape
     fig = plt.figure(figsize=(max(14, n_k*0.16+2), max(6, n_g*0.32+3.5)))
     gs = fig.add_gridspec(2, 1, height_ratios=[1.3, 12], hspace=0.08)
@@ -191,7 +191,7 @@ for genus, fname in KO_FILES.items():
     strip_y = n_g - 0.5
     strip_h = max(STRIP_H_MIN, n_g*0.05)
 
-    # --- 顶部图例轴（完整编码表: 在场=大类纯色, 缺席=灰色+(absent)标注）---
+    # --- Top legend axis (complete code table: present = solid major-category color, absent = gray + (absent) label) ---
     ax_leg = fig.add_subplot(gs[0])
     ax_leg.axis('off')
     legend_patches = []
@@ -206,39 +206,39 @@ for genus, fname in KO_FILES.items():
                 label=f"{SUB_CODE[t]} · {t[1]} (absent)"))
     ncol_leg = max(1, min(len(legend_patches), 6))
     leg = ax_leg.legend(handles=legend_patches, loc='lower center',
-                        fontsize=6.5, frameon=True, framealpha=1.0,          # ← 改动: 0.95 → 1.0
+                        fontsize=6.5, frameon=True, framealpha=1.0,          # ← change: 0.95 → 1.0
                         edgecolor='#CCCCCC', handlelength=1.4, handleheight=1.0,
                         title="Sub-pathways", title_fontsize=7.5, borderpad=0.5,
                         ncol=ncol_leg)
     leg.get_frame().set_linewidth(0.5)
 
-    # --- 主热图轴 ---
+    # --- Main heatmap axis ---
     ax = fig.add_subplot(gs[1])
     im = ax.imshow(pa.values, cmap='Greys', aspect='auto',
                    vmin=0, vmax=1, interpolation='nearest')
-    im.set_rasterized(True)                                                  # ← 改动: 热图栅格化
+    im.set_rasterized(True)                                                  # ← change: rasterize heatmap
 
-    # 色条: 逐块绘制大类纯色矩形（一个块一条 patch）; 白边加粗防 AI 细线偏差
+    # Color strips: draw solid major-category rectangles block by block (one patch per block); thicker white border prevents AI thin-line artifacts
     for t, col_idxs in block_cols.items():
         lo, hi = col_idxs[0], col_idxs[-1]
         ax.add_patch(mpatches.Rectangle((lo-0.5, strip_y), hi-lo+1, strip_h,
                      facecolor=METATYPE_COLORS[t[0]],
-                     edgecolor='white', linewidth=0.8))                     # ← 改动: 0.6 → 0.8
+                     edgecolor='white', linewidth=0.8))                     # ← change: 0.6 → 0.8
 
-    # 块中心竖排编码（白字粗体; 删除 path_effects 避免 AI 描边路径错乱）
+    # Vertical codes at block centers (white bold text; path_effects removed to avoid AI stroke path corruption)
     for t, col_idxs in block_cols.items():
         ax.text(sum(col_idxs)/len(col_idxs), strip_y + strip_h/2, SUB_CODE[t],
                 rotation=90, ha='center', va='center',
-                fontsize=5, color='white', fontweight='bold')               # ← 改动: 无 path_effects
+                fontsize=5, color='white', fontweight='bold')               # ← change: no path_effects
 
-    # 行侧分类色条（金=MAG / 灰=外群 / 蓝=参考基因组）
+    # Row-side classification color strip (gold = MAG / gray = outgroup / blue = reference genome)
     for r, g in enumerate(pa.index):
         ax.add_patch(mpatches.Rectangle((-1.2, r-0.4), 0.6, 0.8,
                      facecolor=ROW_COLORS[group.loc[g]], clip_on=False))
 
-    # 块间边界虚线（直接用块起点; 删 alpha, 用浅灰实色替代半透明深灰）
+    # Dashed boundary lines between blocks (directly use block starts; alpha removed, light gray solid replaces semi-transparent dark gray)
     for t, col_idxs in block_cols.items():
-        ax.axvline(col_idxs[0]-0.5, color='#BBBBBB', lw=0.8, ls='--')       # ← 改动: 无 alpha
+        ax.axvline(col_idxs[0]-0.5, color='#BBBBBB', lw=0.8, ls='--')       # ← change: no alpha
 
     ax.set_xticks(range(n_k)); ax.set_xticklabels(cols_sorted, rotation=90, fontsize=5)
     ax.set_yticks(range(n_g)); ax.set_yticklabels(pa.index, fontsize=6.5)
@@ -258,10 +258,10 @@ for genus, fname in KO_FILES.items():
     fig.suptitle(f"{genus} — C/N/S metabolism KO presence/absence (seagrass MAG highlighted)",
                  fontsize=12, fontweight='bold', y=0.995)
     plt.tight_layout()
-    # SVG 为主（AI 兼容性最好）
+    # SVG as primary output (best AI compatibility)
     plt.savefig(os.path.join(OUT_DIR, f"{genus}_KEGG_MAG_heatmap.svg"),
                 bbox_inches='tight', dpi=300)
-    # PDF 作为备用（若需要投稿 PDF 版本）
+    # PDF as backup (if a PDF version is needed for submission)
     plt.savefig(os.path.join(OUT_DIR, f"{genus}_KEGG_MAG_heatmap.pdf"),
                 bbox_inches='tight', dpi=300)
     plt.close()
@@ -272,7 +272,7 @@ for genus, fname in KO_FILES.items():
     absent = [SUB_CODE[t] for t in ALL_SUBS if t not in present]
     print(f"[OK] {genus}: {n_g} genomes x {n_k} KOs, "
           f"MAG={list(mag_rows)}, unique={n_unique}, missing={n_missing}")
-    print(f"     在场子通路: {codes_shown}")
-    print(f"     缺席子通路: {', '.join(absent) if absent else '无'}")
+    print(f"     Present sub-pathways: {codes_shown}")
+    print(f"     Absent sub-pathways: {', '.join(absent) if absent else 'none'}")
 
-print(f"\n全部完成，输出目录: {OUT_DIR}")
+print(f"\nAll done, output directory: {OUT_DIR}")

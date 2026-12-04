@@ -1,15 +1,15 @@
 # -*- coding: utf-8 -*-
 """
-wf_runner.py — WorkBuddy 平台子进程管理与工具函数
+wf_runner.py — subprocess management & helper functions for the WorkBuddy platform
 
-职责：
-  1. 构造 genome_wf.py / analysis_wf.py 的命令行
-  2. 启动子进程并把 stdout/stderr 实时写入日志文件
-  3. 日志 tail / 模块清单解析 / 目录打包下载 / 文件预览
+Responsibilities:
+  1. Build command lines for genome_wf.py / analysis_wf.py
+  2. Launch subprocesses and stream stdout/stderr into a log file in real time
+  3. Log tail / module list parsing / directory zipping for download / file preview
 
-设计原则（与 CLI 保持一致）：
-  - 不猜路径：输入目录/结果目录由用户显式提供
-  - 一个会话同时只跑一个流水线任务（本机版定位）
+Design principles (consistent with the CLI):
+  - No path guessing: input/results directories are provided explicitly by the user
+  - One pipeline job runs per session at a time (local single-user positioning)
 """
 import os
 import re
@@ -18,10 +18,10 @@ import time
 import zipfile
 import subprocess
 
-# ---------------------------------------------------------------- 命令构造
+# ---------------------------------------------------------------- command building
 
 def build_genome_wf_cmd(python_exe, scripts_dir, input_dir, output_dir, opt):
-    """根据表单选项构造 genome_wf.py 命令。opt 为参数字典。"""
+    """Build the genome_wf.py command from form options. opt is the parameter dict."""
     cmd = [python_exe, "-X", "utf8", os.path.join(scripts_dir, "genome_wf.py"),
            "-i", input_dir, "-o", output_dir,
            "-t", str(opt.get("threads", 4))]
@@ -67,7 +67,7 @@ def build_genome_wf_cmd(python_exe, scripts_dir, input_dir, output_dir, opt):
 
 
 def build_analysis_wf_cmd(python_exe, scripts_dir, results_dir, opt):
-    """根据表单选项构造 analysis_wf.py 命令。"""
+    """Build the analysis_wf.py command from form options."""
     cmd = [python_exe, "-X", "utf8", os.path.join(scripts_dir, "analysis_wf.py"),
            "-r", results_dir]
     for m in opt.get("modules", []):
@@ -86,10 +86,10 @@ def build_analysis_wf_cmd(python_exe, scripts_dir, results_dir, opt):
         cmd += ["-t", str(opt["threads"])]
     return cmd
 
-# ---------------------------------------------------------------- 进程管理
+# ---------------------------------------------------------------- process management
 
 def launch(cmd, cwd, log_path):
-    """启动子进程，stdout/stderr 追加写入 log_path（utf-8）。返回 Popen。"""
+    """Launch a subprocess; stdout/stderr are written into log_path (utf-8). Returns the Popen."""
     os.makedirs(os.path.dirname(log_path), exist_ok=True)
     env = dict(os.environ)
     env["PYTHONIOENCODING"] = "utf-8"
@@ -116,25 +116,25 @@ def launch(cmd, cwd, log_path):
     threading.Thread(target=_pump, daemon=True).start()
     return proc
 
-# ---------------------------------------------------------------- 日志与解析
+# ---------------------------------------------------------------- logging & parsing
 
 def tail_file(path, n=60):
-    """读取文件最后 n 行；文件不存在返回提示文本。"""
+    """Read the last n lines of a file; return a hint text if the file does not exist."""
     if not os.path.exists(path):
-        return "（日志尚未生成）"
+        return "(log not created yet)"
     try:
         with open(path, "r", encoding="utf-8", errors="replace") as f:
             lines = f.readlines()
         return "".join(lines[-n:])
     except Exception as e:
-        return f"（日志读取失败: {e}）"
+        return f"(failed to read log: {e})"
 
 
 def parse_module_list(text):
-    """解析 analysis_wf --list 输出的模块可用性行。
+    """Parse module availability lines from the analysis_wf --list output.
 
-    行格式: "✔   module_id    说明…" / "✖   ..." / "⊘   ..."
-    返回 [{"mark","id","info"}]
+    Line format: "✔   module_id    description…" / "✖   ..." / "⊘   ..."
+    Returns [{"mark","id","info"}]
     """
     mods = []
     for line in text.splitlines():
@@ -144,10 +144,10 @@ def parse_module_list(text):
                          "info": m.group(3).strip()})
     return mods
 
-# ---------------------------------------------------------------- 文件工具
+# ---------------------------------------------------------------- file utilities
 
 def list_files(root, limit=800):
-    """递归列出目录下文件（相对路径），超限截断并附标记。"""
+    """List files under a directory recursively (relative paths); truncate beyond the limit and set a flag."""
     files, truncated = [], False
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = [d for d in sorted(dirnames) if d != "input"]
@@ -163,7 +163,7 @@ def list_files(root, limit=800):
 
 
 def zip_dir(src, dst):
-    """把目录打包成 zip，返回 dst；失败抛异常。"""
+    """Zip a directory into dst and return dst; raises on failure."""
     if os.path.exists(dst):
         os.remove(dst)
     with zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as z:
@@ -183,11 +183,11 @@ BIN_PREVIEW_SKIP = {".fna", ".fasta", ".fa", ".faa", ".fna.gz", ".zip",
 
 
 def preview_file(path, max_bytes=300_000):
-    """返回 (kind, payload)：kind 为 'table' / 'text' / 'binary'。
+    """Return (kind, payload): kind is 'table' / 'text' / 'binary'.
 
-    table  → payload 是 DataFrame
-    text   → payload 是字符串
-    binary → 不支持预览（二进制/超大文件）
+    table  → payload is a DataFrame
+    text   → payload is a string
+    binary → preview unsupported (binary/oversized file)
     """
     ext = "".join(os.path.splitext(path)[1:] ).lower() if path.endswith(".gz") \
         else os.path.splitext(path)[1].lower()
@@ -207,7 +207,7 @@ def preview_file(path, max_bytes=300_000):
                 continue
             except Exception:
                 break
-    # 其余当文本
+    # treat the rest as text
     try:
         with open(path, "r", encoding="utf-8", errors="replace") as f:
             return "text", f.read(max_bytes)
@@ -216,7 +216,7 @@ def preview_file(path, max_bytes=300_000):
 
 
 def find_recent_outputs(results_dir, hours=48, limit=30):
-    """找最近修改的输出文件（供运行完成后快速查看）。"""
+    """Find recently modified output files (for quick viewing after a run finishes)."""
     cands = []
     cutoff = time.time() - hours * 3600
     for fp in glob.glob(os.path.join(results_dir, "**", "*"), recursive=True):

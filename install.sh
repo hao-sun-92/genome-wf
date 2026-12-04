@@ -1,54 +1,55 @@
 #!/usr/bin/env bash
-# install.sh — 一键创建 genome_wf 全部 conda 环境
-# 用法: bash install.sh            （创建全部环境）
-#       bash install.sh genome_wf  （只创建指定环境）
-# 优先使用 mamba 解析安装（比 conda 快 5-10 倍）；未安装时自动装进 base 环境
+# install.sh — create all genome_wf conda environments in one step
+# Usage: bash install.sh            (create all environments)
+#        bash install.sh genome_wf  (create only the specified environment)
+# Prefers mamba for dependency solving (5-10x faster than conda); if mamba is
+# missing it is installed automatically into the base environment
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# ---------- 选择包管理器：mamba 优先，缺则自动安装 ----------
+# ---------- Pick package manager: mamba first, auto-install if missing ----------
 if command -v mamba >/dev/null 2>&1; then
     CONDA="mamba"
 elif command -v conda >/dev/null 2>&1; then
-    echo "未检测到 mamba，尝试自动安装到 base 环境（一次性，约 1 分钟）..."
+    echo "mamba not detected; trying to auto-install into the base environment (one-off, ~1 min)..."
     if conda install -n base -c conda-forge -y mamba >/dev/null 2>&1 \
        && command -v mamba >/dev/null 2>&1; then
         CONDA="mamba"
-        echo "✔ mamba 安装成功"
+        echo "✔ mamba installed successfully"
     else
         CONDA="conda"
-        echo "⚠ mamba 自动安装失败，回退到 conda（较慢）。建议手动执行后重跑本脚本："
+        echo "⚠ mamba auto-install failed, falling back to conda (slower). Recommended to run manually and rerun this script:"
         echo "  conda install -n base -c conda-forge mamba"
     fi
 else
-    echo "✖ 未找到 conda/mamba。请先安装 miniforge（自带 mamba）:"
+    echo "✖ conda/mamba not found. Please install miniforge (mamba included) first:"
     echo "  https://github.com/conda-forge/miniforge"
     exit 1
 fi
-echo "使用包管理器: $CONDA"
+echo "Using package manager: $CONDA"
 echo ""
 
 ENVS=(genome_wf genome_ov genome_egg genome_rgi genome_antismash)
-# 只创建指定环境（可选参数）
-if [ -n "$1" ]; then ENVS=("$1"); fi
+# Create only the specified environment (optional argument; --with-databases is not an env name)
+if [ -n "$1" ] && [ "$1" != "--with-databases" ]; then ENVS=("$1"); fi
 
 FAIL=0
 for env in "${ENVS[@]}"; do
     yml="$SCRIPT_DIR/envs/${env}.yml"
     if [ ! -f "$yml" ]; then
-        echo "✖ 未找到环境定义文件: $yml"; exit 1
+        echo "✖ Environment definition file not found: $yml"; exit 1
     fi
     if $CONDA env list | grep -qE "^${env} +"; then
-        echo "⊘ 环境 $env 已存在，跳过"
+        echo "⊘ Environment $env already exists, skipping"
     else
-        echo "→ 创建环境 $env ..."
+        echo "→ Creating environment $env ..."
         t0=$(date +%s)
         if $CONDA env create -f "$yml"; then
             t1=$(date +%s)
-            echo "✔ 环境 $env 创建完成（用时 $(( (t1-t0)/60 )) 分 $(( (t1-t0)%60 )) 秒）"
+            echo "✔ Environment $env created (took $(( (t1-t0)/60 )) min $(( (t1-t0)%60 )) s)"
         else
-            echo "✖ 环境 $env 创建失败，继续处理其余环境"
+            echo "✖ Environment $env failed to create, continuing with the remaining environments"
             FAIL=1
         fi
     fi
@@ -56,8 +57,52 @@ done
 
 echo ""
 if [ "$FAIL" -eq 0 ]; then
-    echo "全部环境就绪。运行自检:"
+    echo "All environments ready; running self-check..."
 else
-    echo "部分环境创建失败，修复网络/频道后重跑本脚本即可续建。自检命令:"
+    echo "Some environments failed to create; rerun this script after fixing network/channels to resume. Skipping self-check for now."
 fi
-echo "  conda run -n genome_wf python setup/check_install.py"
+
+# ---------- Automatic self-check (when environments are complete) ----------
+if [ "$FAIL" -eq 0 ]; then
+    if python setup/check_install.py || "$CONDA" run -n genome_wf python setup/check_install.py; then
+        SELF_CHECK=0
+    else
+        SELF_CHECK=1
+        echo "⚠ Self-check did not pass; follow the fix commands above before downloading databases"
+    fi
+else
+    SELF_CHECK=1
+fi
+
+# ---------- Optional: one-step reference database download (asks only in interactive terminals; --with-databases skips the prompt) ----------
+if [ "$SELF_CHECK" -eq 0 ]; then
+    WITH_DB=0
+    if [ "$1" = "--with-databases" ] || [ "$2" = "--with-databases" ]; then
+        WITH_DB=1
+    elif [ -t 0 ]; then
+        echo ""
+        echo "Download reference databases now? (CheckM2 ~9GB / EggNOG ~45GB / CARD / antiSMASH ~10GB)"
+        echo "  When ready they are written to ~/.config/genome_wf/databases.conf; no database arguments needed when running the pipeline"
+        printf "Download now [y/N]: "
+        read -r answer
+        case "$answer" in
+            [yY]|[yY][eE][sS]) WITH_DB=1 ;;
+        esac
+    else
+        echo ""
+        echo "Skipping database download (non-interactive terminal). You can run later:"
+        echo "  python setup/download_databases.py --db-root ~/databases"
+    fi
+    if [ "$WITH_DB" -eq 1 ]; then
+        echo ""
+        echo "→ Downloading databases to ~/databases (use --db-root for another location; Ctrl+C to interrupt and rerun later)"
+        PY_EXE="python"; command -v python >/dev/null 2>&1 || PY_EXE="$CONDA run -n genome_wf python"
+        $PY_EXE setup/download_databases.py --db-root "$HOME/databases" || \
+            echo "✖ Database download did not fully complete — rerun the same command once the network recovers to resume; environments are unaffected"
+    fi
+fi
+
+echo ""
+echo "Next steps: put genome FASTA files into a directory, then run:"
+echo "  python genome_wf.py -i genomes/ -o results/ -t 16"
+echo "Input templates: templates/, smoke test: test/run_smoke_test.sh"

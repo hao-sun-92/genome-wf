@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-extract_resistance_mechanism.py —— 汇总候选基因分析结果 (Scripts 1-2 的已有输出)
-自动搜索: <MAG>_Functional_Candidates.csv / <MAG>_Detailed_Stats.csv / Group*.faa
-运行: python extract_resistance_mechanism.py
-输出目录: /mnt/e/Linux_wf/1.2026/ARG_paper_stats/resistance_mechanism/
+extract_resistance_mechanism.py —— Summarize candidate-gene analysis results (existing outputs of Scripts 1-2)
+Auto-searches for: <MAG>_Functional_Candidates.csv / <MAG>_Detailed_Stats.csv / Group*.faa
+Run: python extract_resistance_mechanism.py
+Output directory: /mnt/e/Linux_wf/1.2026/ARG_paper_stats/resistance_mechanism/
 """
 
 import os
@@ -14,7 +14,7 @@ import pandas as pd
 from collections import Counter
 
 # ============================================================
-# 配置区
+# Configuration section
 # ============================================================
 BASE = "/mnt/e/Linux_wf/1.2026"
 OUTDIR = os.path.join(BASE, "ARG_paper_stats", "resistance_mechanism")
@@ -28,9 +28,9 @@ GENUS_DIRS = {
     "SZUA-186":       "4.SZUA-186/SZU_round2_results",
 }
 
-# 5 个代表性 MAG (每个候选新种一个) + 可选的已知种 MAG
+# 5 representative MAGs (one per candidate novel species) + optional known-species MAGs
 REPRESENTATIVE_MAGS = ["SA4bin29", "CA1bin6", "NB1bin22", "NA4bin24", "NB3bin31"]
-OPTIONAL_MAGS = ["SA2bin9"]   # 找得到就一起汇总
+OPTIONAL_MAGS = ["SA2bin9"]   # Included in the summary if found
 SPECIES_OF_MAG = {
     "SA4bin29": "P. zosterae sp. nov.",
     "SA2bin9":  "Photobacterium sp037389125",
@@ -51,7 +51,7 @@ CATEGORY_LABELS = {
 
 
 def search_file(mag, suffix):
-    """在总目录和 5 个属目录下搜索 <MAG><suffix>，返回找到的所有路径"""
+    """Search for <MAG><suffix> under the base directory and the 5 genus directories; return all paths found"""
     hits = []
     roots = [BASE] + [os.path.join(BASE, d) for d in GENUS_DIRS.values()]
     for root in roots:
@@ -60,7 +60,7 @@ def search_file(mag, suffix):
 
 
 def load_stats(mag):
-    """优先读 Detailed_Stats (含 Subcategory), 否则读 Functional_Candidates"""
+    """Prefer Detailed_Stats (contains Subcategory); otherwise read Functional_Candidates"""
     ds = search_file(mag, "_Detailed_Stats.csv")
     if ds:
         df = pd.read_csv(ds[0])
@@ -75,28 +75,28 @@ def load_stats(mag):
 
 
 # ============================================================
-# Part 1: 逐 MAG 加载与汇总
+# Part 1: Load and summarize per MAG
 # ============================================================
 print("=" * 70)
-print("Part 1: 加载候选基因结果")
+print("Part 1: Loading candidate-gene results")
 print("=" * 70)
 
 all_dfs = {}
 for mag in REPRESENTATIVE_MAGS + OPTIONAL_MAGS:
     df, src, has_sub = load_stats(mag)
     if df is None:
-        print(f"  ✖ {mag}: 未找到结果 CSV (搜索过 *_Detailed_Stats.csv 和 *_Functional_Candidates.csv)")
+        print(f"  ✖ {mag}: no result CSV found (searched *_Detailed_Stats.csv and *_Functional_Candidates.csv)")
         continue
     df["MAG"] = mag
     all_dfs[mag] = df
     n = len(df)
     cats = df["Category"].value_counts().to_dict()
     cat_str = "; ".join(f"{CATEGORY_LABELS.get(k, k)}={v}" for k, v in cats.items())
-    print(f"\n  ★ {mag} ({SPECIES_OF_MAG.get(mag, '')}) — {n} 个候选基因 [{src}]")
+    print(f"\n  ★ {mag} ({SPECIES_OF_MAG.get(mag, '')}) — {n} candidate genes [{src}]")
     print(f"      {cat_str}")
 
 if not all_dfs:
-    print("\n✖ 一个结果文件都没找到。请告诉我 <MAG>_Functional_Candidates.csv 的实际路径。")
+    print("\n✖ No result files found at all. Please tell me the actual paths of <MAG>_Functional_Candidates.csv.")
     raise SystemExit(1)
 
 combined = pd.concat(all_dfs.values(), ignore_index=True)
@@ -104,11 +104,11 @@ combined.to_csv(os.path.join(OUTDIR, "All_MAGs_candidates_combined.csv"),
                 index=False, encoding="utf-8-sig")
 
 # ============================================================
-# Part 2: MAG × Category × Subcategory 统计矩阵
+# Part 2: MAG × Category × Subcategory count matrix
 # ============================================================
 print()
 print("=" * 70)
-print("Part 2: 统计矩阵 (MAG × Category × Subcategory)")
+print("Part 2: Count matrix (MAG × Category × Subcategory)")
 print("=" * 70)
 
 sub = combined.groupby(["MAG", "Category", "Subcategory"]).size().rename("Count").reset_index()
@@ -127,11 +127,11 @@ for mag in [m for m in REPRESENTATIVE_MAGS + OPTIONAL_MAGS if m in all_dfs]:
         print(f"      {CATEGORY_LABELS.get(cat, cat):<38} {len(s):>3}  |  {items}")
 
 # ============================================================
-# Part 3: 关键基因明细 (论文写作素材)
+# Part 3: Key gene details (material for paper writing)
 # ============================================================
 print()
 print("=" * 70)
-print("Part 3: 关键候选基因明细")
+print("Part 3: Key candidate gene details")
 print("=" * 70)
 
 def ko_set(df, kos):
@@ -144,67 +144,67 @@ for mag in [m for m in REPRESENTATIVE_MAGS + OPTIONAL_MAGS if m in all_dfs]:
     df = all_dfs[mag]
     print(f"\n  ★ {mag} ({SPECIES_OF_MAG.get(mag, '')})")
 
-    # --- 喹诺酮: 靶标酶 ---
+    # --- Quinolone: target enzymes ---
     tg = ko_set(df, QUINOLONE_TARGETS)
     if not tg.empty:
         genes = ", ".join(f"{r['Preferred_name'] if r['Preferred_name'] != '-' else r['Gene_ID']}"
                           f"({r['KO']})" for _, r in tg.iterrows())
-        print(f"      [QRDR靶标酶] {genes}")
+        print(f"      [QRDR target enzymes] {genes}")
     else:
-        print("      [QRDR靶标酶] 无 (KO 未命中)")
+        print("      [QRDR target enzymes] none (no KO hits)")
 
-    # --- 喹诺酮: 外排泵 ---
+    # --- Quinolone: efflux pumps ---
     eff = df[(df["Category"] == "Norfloxacin_Resistance") &
              (df["Subcategory"].isin(["Efflux_Pump", "-"])) &
              (df["Function"].str.lower().str.contains("efflux|tolc|acr|mex", na=False))]
     if not eff.empty:
         for _, r in eff.iterrows():
             pn = r["Preferred_name"] if r["Preferred_name"] != "-" else r["Gene_ID"]
-            print(f"      [外排泵] {pn} ({r['KO']}) — {r['Function'][:70]}")
+            print(f"      [Efflux pump] {pn} ({r['KO']}) — {r['Function'][:70]}")
 
-    # --- 喹诺酮: PMQR ---
+    # --- Quinolone: PMQR ---
     pmqr = df[df["Function"].str.lower().str.contains("qnr|qep|oqx|mfp|pentapeptide", na=False)]
     if not pmqr.empty:
         for _, r in pmqr.iterrows():
             print(f"      [PMQR] {r['Preferred_name']} ({r['KO']}) — {r['Function'][:70]}")
     if tg.empty and eff.empty and pmqr.empty:
-        print("      [喹诺酮] 无相关候选基因")
+        print("      [Quinolone] no relevant candidate genes")
 
-    # --- 磺胺 ---
+    # --- Sulfonamides ---
     sulfa = df[df["Category"].isin(["SMX_Resistance_Degradation", "SMX_Degradation_Candidate"])]
     if not sulfa.empty:
         for _, r in sulfa.iterrows():
             pn = r["Preferred_name"] if r["Preferred_name"] != "-" else r["Gene_ID"]
-            print(f"      [磺胺] {pn} ({r['KO']}) — {r['Function'][:70]}")
+            print(f"      [Sulfonamide] {pn} ({r['KO']}) — {r['Function'][:70]}")
 
-    # --- 根际适应 (只列关键 PGP/定殖基因) ---
+    # --- Rhizosphere adaptation (only key PGP/colonization genes listed) ---
     rhiz = df[df["Category"] == "Rhizosphere_Adaptation"]
     if not rhiz.empty:
         key_kw = "acds|siderophore|ent|pvd|iaa|indole|chemotaxis|flagell|pilus|chitin|deaminase"
         key = rhiz[rhiz["Function"].str.lower().str.contains(key_kw, na=False)]
         n_other = len(rhiz) - len(key)
-        print(f"      [根际适应] 共 {len(rhiz)} 个, 其中关键定殖/PGP基因 {len(key)} 个:")
+        print(f"      [Rhizosphere adaptation] {len(rhiz)} in total, of which {len(key)} key colonization/PGP genes:")
         for _, r in key.head(12).iterrows():
             pn = r["Preferred_name"] if r["Preferred_name"] != "-" else r["Gene_ID"]
             print(f"         - {pn} ({r['KO']}) — {r['Function'][:65]}")
         if n_other > 0:
-            print(f"         ... 其余 {n_other} 个 (糖类降解/生物膜等, 见 CSV)")
+            print(f"         ... remaining {n_other} (carbohydrate degradation/biofilm etc., see CSV)")
 
-    # --- 胁迫响应与 MGE ---
+    # --- Stress response and MGEs ---
     st = df[df["Category"] == "Stress_MGE"]
     if not st.empty:
         mge = st[st["Subcategory"] == "MGE_Transposase"]
         sos = st[st["Subcategory"] == "SOS_DNA_Repair"]
         ox = st[st["Subcategory"] == "Oxidative_Stress"]
-        print(f"      [胁迫/MGE] 共 {len(st)} 个 | SOS修复 {len(sos)} | "
-              f"氧化应激 {len(ox)} | 转座子/接合 {len(mge)}")
+        print(f"      [Stress/MGE] {len(st)} in total | SOS repair {len(sos)} | "
+              f"oxidative stress {len(ox)} | transposons/conjugation {len(mge)}")
 
 # ============================================================
-# Part 4: Group*.faa 提取结果统计 (Script 3 输出)
+# Part 4: Group*.faa extraction result statistics (Script 3 output)
 # ============================================================
 print()
 print("=" * 70)
-print("Part 4: Group*.faa 核心序列提取结果 (QRDR 候选等)")
+print("Part 4: Group*.faa core sequence extraction results (QRDR candidates etc.)")
 print("=" * 70)
 
 for mag in REPRESENTATIVE_MAGS + OPTIONAL_MAGS:
@@ -213,7 +213,7 @@ for mag in REPRESENTATIVE_MAGS + OPTIONAL_MAGS:
         hits = [h for h in hits if os.path.basename(h).startswith(mag)]
         if not hits:
             continue
-        # 统计 faa 中的序列数与基因名
+        # Count sequences and gene names in the faa
         genes = []
         with open(hits[0]) as f:
             for line in f:
@@ -221,12 +221,12 @@ for mag in REPRESENTATIVE_MAGS + OPTIONAL_MAGS:
                     m = re.search(r">\S+\s+\|?\s*KO=(\S+)", line)
                     name = line[1:].split("|")[0].strip()
                     genes.append((name, m.group(1) if m else "-"))
-        print(f"\n  ★ {mag} — {os.path.basename(hits[0])}: {len(genes)} 条序列 "
+        print(f"\n  ★ {mag} — {os.path.basename(hits[0])}: {len(genes)} sequences "
               f"[{os.path.relpath(hits[0], BASE)}]")
         for name, ko in genes:
             print(f"      - {name:<20} {ko}")
 
 print()
 print("=" * 70)
-print(f"🎉 完成！结果保存在: {OUTDIR}")
+print(f"🎉 Done! Results saved in: {OUTDIR}")
 print("=" * 70)

@@ -1,16 +1,16 @@
 #!/usr/bin/env python
-"""worker.py — genome-wf 在线任务平台执行端
+"""worker.py — executor side of the genome-wf online task platform
 
-部署在有 conda 环境（genome_wf 等 5 个）的 Linux 服务器上，自动拉取云端任务并执行。
+Deploy on a Linux server with the conda environments (genome_wf etc., 5 in total); pulls cloud tasks and runs them automatically.
 
-用法：
-  python worker.py --server http://<平台地址>:8800 --token <worker_token> \
+Usage:
+  python worker.py --server http://<platform-host>:8800 --token <worker_token> \
       --repo /path/to/genome-wf-repo --workdir /data/wf_jobs --worker-id server-01
 
-说明：
-  --token 从平台服务器 data/worker_token.txt 获取
-  --repo 指向包含 genome_wf.py 的仓库根目录
-  --once 只处理一个任务后退出（调试用）
+Notes:
+  --token comes from the platform server's data/worker_token.txt
+  --repo points to the repository root containing genome_wf.py
+  --once processes a single task and then exits (for debugging)
 """
 import argparse
 import json
@@ -35,7 +35,7 @@ def build_cmd(repo: Path, task: dict, input_dir: Path, run_dir: Path) -> list[st
            "-o", str(run_dir / "results"),
            "-t", str(p.get("threads", 8))]
     if p.get("only_step"):
-        # 单步模式：genome_wf 自动补齐前置依赖（如先跑 Prodigal）
+        # single-step mode: genome_wf auto-fills missing prerequisites (e.g. runs Prodigal first)
         cmd += ["--only", str(p["only_step"])]
     elif p.get("stop_at"):
         cmd += ["--stop-at", str(p["stop_at"])]
@@ -58,7 +58,7 @@ def build_cmd(repo: Path, task: dict, input_dir: Path, run_dir: Path) -> list[st
 
 def zip_results(results_dir: Path, zip_path: Path) -> None:
     if not results_dir.is_dir():
-        raise RuntimeError(f"结果目录不存在: {results_dir}")
+        raise RuntimeError(f"results directory does not exist: {results_dir}")
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
         for root, _, files in os.walk(results_dir):
             for f in files:
@@ -73,23 +73,23 @@ def download_files(server: str, token: str, task_id: str, filenames: list[str], 
         r = requests.get(url, headers={"X-Worker-Token": token}, timeout=600)
         r.raise_for_status()
         (dest / Path(name).name).write_bytes(r.content)
-        log(f"  下载 {name} ({len(r.content)} bytes)")
+        log(f"  downloading {name} ({len(r.content)} bytes)")
 
 
 def run_task(args, task_id: str, params: dict, files: list[str]) -> None:
     server, token = args.server.rstrip("/"), args.token
     base = {"X-Worker-Token": token}
-    # 绝对路径：子进程 cwd 会切进 run 目录，相对路径会叠加错位
+    # absolute paths: the subprocess cwd switches into the run dir, relative paths would stack incorrectly
     work = (Path(args.workdir).resolve()) / task_id
     input_dir = work / "input"
     run_dir = work / "run"
     run_dir.mkdir(parents=True, exist_ok=True)
 
-    log(f"任务 {task_id} 开始，{len(files)} 个输入文件")
+    log(f"task {task_id} started, {len(files)} input file(s)")
     download_files(server, token, task_id, files, input_dir)
 
     if args.mock:
-        # 平台机制联调：不跑真实流水线，只模拟输出与结果产物
+        # platform mechanism dry-run: no real pipeline, only simulate output and result artifacts
         mock_code = (
             "import sys,time,os\n"
             "d=os.environ['WF_MOCK_RUN']\n"
@@ -108,7 +108,7 @@ def run_task(args, task_id: str, params: dict, files: list[str]) -> None:
         )
     else:
         cmd = build_cmd(Path(args.repo), {"params": params}, input_dir, run_dir)
-        log("执行: " + " ".join(cmd))
+        log("executing: " + " ".join(cmd))
         proc = subprocess.Popen(
             cmd, cwd=str(run_dir), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True, encoding="utf-8", errors="replace", bufsize=1,
@@ -122,14 +122,14 @@ def run_task(args, task_id: str, params: dict, files: list[str]) -> None:
         nonlocal buf
         if buf:
             try:
-                # 每个 line 一个表单项，服务端按 list[str] 解析
+                # one form field per line; the server parses it as list[str]
                 requests.post(f"{server}/api/worker/tasks/{task_id}/log",
                               headers=base, data=[("lines", l) for l in buf], timeout=30)
             except Exception as e:
-                log(f"日志上传失败（本地仍保留）: {e}")
+                log(f"log upload failed (kept locally): {e}")
             buf = []
 
-    # notes: server 端 log 接口按整块文本拆行；这里改为单行循环上传以保持兼容
+    # notes: the server log endpoint splits a whole text block into lines; here we upload line by line in a loop for compatibility
     while True:
         line = proc.stdout.readline()
         if line:
@@ -143,7 +143,7 @@ def run_task(args, task_id: str, params: dict, files: list[str]) -> None:
         else:
             if proc.poll() is not None:
                 break
-            # 无输出时也保持心跳
+            # keep the heartbeat alive even without output
             if time.time() - last_send >= 60:
                 flush_log()
                 try:
@@ -158,7 +158,7 @@ def run_task(args, task_id: str, params: dict, files: list[str]) -> None:
     rc = proc.returncode
     if rc == 0:
         zip_path = work / "results.zip"
-        log("打包结果…")
+        log("zipping results…")
         zip_results(run_dir / "results", zip_path)
         data = {"status": "succeeded", "error": ""}
         with zip_path.open("rb") as f:
@@ -167,31 +167,31 @@ def run_task(args, task_id: str, params: dict, files: list[str]) -> None:
                                  files={"results": (zip_path.name, f, "application/zip")},
                                  timeout=1800)
         resp.raise_for_status()
-        log(f"任务 {task_id} 成功完成")
+        log(f"task {task_id} finished successfully")
     else:
         err = " | ".join(tail[-10:])[-1500:] or f"exit code {rc}"
         resp = requests.post(f"{server}/api/worker/tasks/{task_id}/finish",
                              headers=base, data={"status": "failed", "error": err}, timeout=60)
         resp.raise_for_status()
-        log(f"任务 {task_id} 失败 (exit {rc}): {err[:200]}")
+        log(f"task {task_id} failed (exit {rc}): {err[:200]}")
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="genome-wf 平台 worker")
-    ap.add_argument("--server", required=True, help="平台地址，如 http://1.2.3.4:8800")
-    ap.add_argument("--token", required=True, help="worker token（服务器 data/worker_token.txt）")
-    ap.add_argument("--repo", required=True, help="genome_wf.py 所在仓库根目录")
-    ap.add_argument("--workdir", default="./wf_jobs", help="任务工作目录")
+    ap = argparse.ArgumentParser(description="genome-wf platform worker")
+    ap.add_argument("--server", required=True, help="platform URL, e.g. http://1.2.3.4:8800")
+    ap.add_argument("--token", required=True, help="worker token (server data/worker_token.txt)")
+    ap.add_argument("--repo", required=True, help="repository root containing genome_wf.py")
+    ap.add_argument("--workdir", default="./wf_jobs", help="working directory for tasks")
     ap.add_argument("--worker-id", default=os.uname().nodename if hasattr(os, "uname") else "worker")
-    ap.add_argument("--interval", type=int, default=15, help="轮询间隔秒数")
-    ap.add_argument("--once", action="store_true", help="只处理一个任务后退出")
+    ap.add_argument("--interval", type=int, default=15, help="polling interval in seconds")
+    ap.add_argument("--once", action="store_true", help="process one task and then exit")
     ap.add_argument("--mock", action="store_true",
-                    help="联调模式：不执行真实流水线，仅模拟输出与结果产物")
+                    help="dry-run mode: no real pipeline is executed; only simulate output and result artifacts")
     args = ap.parse_args()
     if not (Path(args.repo) / "genome_wf.py").exists():
-        sys.exit(f"--repo 路径下找不到 genome_wf.py: {args.repo}")
+        sys.exit(f"genome_wf.py not found under --repo: {args.repo}")
 
-    log(f"worker {args.worker_id} 启动，服务端 {args.server}，轮询间隔 {args.interval}s")
+    log(f"worker {args.worker_id} started, server {args.server}, poll interval {args.interval}s")
     while True:
         claimed = False
         try:
@@ -207,24 +207,24 @@ def main() -> None:
             elif r.status_code == 204:
                 pass
             elif r.status_code == 401:
-                sys.exit("worker token 无效，请核对 --token")
+                sys.exit("invalid worker token; check --token")
             else:
-                log(f"claim 异常: HTTP {r.status_code}")
+                log(f"claim error: HTTP {r.status_code}")
         except requests.RequestException as e:
-            log(f"网络异常: {e}")
+            log(f"network error: {e}")
         except Exception as e:
-            log(f"任务执行框架异常: {e}")
-            # 框架级异常也要把任务标记失败，避免永远卡在 running
+            log(f"task execution framework error: {e}")
+            # framework-level errors must also mark the task failed so it never sticks in running
             if claimed:
                 try:
                     requests.post(
                         f"{args.server.rstrip('/')}/api/worker/tasks/{body['task_id']}/finish",
                         headers={"X-Worker-Token": args.token},
-                        data={"status": "failed", "error": f"worker 框架异常: {e}"}, timeout=60)
+                        data={"status": "failed", "error": f"worker framework error: {e}"}, timeout=60)
                 except Exception:
                     pass
         if not claimed and args.once:
-            log("无待处理任务")
+            log("no pending task")
             break
         time.sleep(args.interval if not (claimed and args.once) else 0)
 

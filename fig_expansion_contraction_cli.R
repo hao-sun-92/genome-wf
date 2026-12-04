@@ -1,17 +1,17 @@
 #!/usr/bin/env Rscript
-# fig_expansion_contraction_cli.R — 参数化多属版（移植自 2.fig_expansion_contraction_scatter.R）
-# 从 CAFE5 Base_change.tab 统计每条分支的扩张/收缩基因家族数并作散点图
-# 红 = 海草 MAG tip，蓝 = 其他 tip，灰 = 内部枝（背景）
-# 依赖：ggplot2, ggrepel
+# fig_expansion_contraction_cli.R — Parameterized multi-genus version (ported from 2.fig_expansion_contraction_scatter.R)
+# Count expanded/contracted gene families per branch from CAFE5 Base_change.tab and plot a scatter
+# red = seagrass MAG tips, blue = other tips, grey = internal branches (background)
+# Dependencies: ggplot2, ggrepel
 #
-# 用法：
+# Usage:
 #   Rscript fig_expansion_contraction_cli.R \
 #       --genus-pairs "Photobacterium=E:/.../P_round2_results,Sva-25=E:/.../S_round2_results" \
 #       [--mag-pattern "SA4bin29|SA2bin9|..."] \
-#       [--outdir <输出目录>] [--width 9] [--height 8] [--title "..."]
+#       [--outdir <output directory>] [--width 9] [--height 8] [--title "..."]
 suppressMessages({library(ggplot2); library(ggrepel)})
 
-## ---------- 参数解析 ----------
+## ---------- Argument parsing ----------
 args <- commandArgs(trailingOnly = TRUE)
 get_arg <- function(flag, default = NULL) {
   i <- match(flag, args)
@@ -22,14 +22,14 @@ get_arg <- function(flag, default = NULL) {
 }
 PAIRS  <- get_arg("--genus-pairs")
 OUTDIR <- get_arg("--outdir")
-if (is.null(PAIRS)) stop("需要 --genus-pairs，格式：属名=results目录路径,属名=路径,...")
+if (is.null(PAIRS)) stop("--genus-pairs is required, format: genus=results-dir path,genus=path,...")
 if (is.null(OUTDIR)) OUTDIR <- file.path(strsplit(PAIRS, ",\\s*")[[1]][1], "90_analysis")
 dir.create(OUTDIR, showWarnings = FALSE, recursive = TRUE)
 
 genus_dirs <- list()
 for (kv in strsplit(PAIRS, ",\\s*")[[1]]) {
   parts <- strsplit(kv, "=", fixed = TRUE)[[1]]
-  if (length(parts) != 2) stop("genus-pairs 项格式错误：", kv)
+  if (length(parts) != 2) stop("Malformed genus-pairs entry: ", kv)
   genus_dirs[[trimws(parts[1])]] <- trimws(parts[2])
 }
 mag_pattern <- get_arg("--mag-pattern", "")
@@ -37,7 +37,7 @@ W <- as.numeric(get_arg("--width", "9")); H <- as.numeric(get_arg("--height", "8
 title_txt <- get_arg("--title", "Gene family expansion vs. contraction (CAFE5)")
 CHANGE <- file.path("10_cafe5", "results", "Base_change.tab")
 
-## 列名解析："01_P_gang<1>" -> label="01_P_gang", id=1；"<32>" -> label=NA, id=32
+## Column-name parsing: "01_P_gang<1>" -> label="01_P_gang", id=1; "<32>" -> label=NA, id=32
 parse_col <- function(nm) {
   id  <- as.integer(sub(".*<([0-9]+)>.*", "\\1", nm))
   lab <- sub("<[0-9]+>.*$", "", nm)
@@ -45,10 +45,10 @@ parse_col <- function(nm) {
   list(id = id, label = lab)
 }
 
-## ---------- 读入各属 ----------
+## ---------- Read each genus ----------
 d_all <- do.call(rbind, lapply(names(genus_dirs), function(g) {
   f <- file.path(genus_dirs[[g]], CHANGE)
-  if (!file.exists(f)) stop("文件不存在：", f)
+  if (!file.exists(f)) stop("File does not exist: ", f)
   x    <- read.delim(f, check.names = FALSE)
   meta <- parse_col(names(x)[-1])
   m    <- as.matrix(x[, -1])
@@ -56,22 +56,22 @@ d_all <- do.call(rbind, lapply(names(genus_dirs), function(g) {
     genus      = g,
     child_node = ifelse(is.na(meta$label), paste0("node", meta$id), meta$label),
     type       = ifelse(is.na(meta$label), "internal", "tip"),
-    gain       = colSums(m > 0, na.rm = TRUE),   # 扩张家族数
-    loss       = colSums(m < 0, na.rm = TRUE),   # 收缩家族数
+    gain       = colSums(m > 0, na.rm = TRUE),   # number of expanded families
+    loss       = colSums(m < 0, na.rm = TRUE),   # number of contracted families
     stringsAsFactors = FALSE)
 }))
 
-## 干净的分支名（去掉 "10_" 这类编号前缀）
+## Clean branch names (strip numeric prefixes such as "10_")
 d_all$label_name <- sub("^\\d+_", "", d_all$child_node)
 
-## 分类：内部枝 / 海草 MAG tip / 其他 tip
+## Classification: internal branch / seagrass MAG tip / other tip
 d_all$is_mag_tip <- nchar(mag_pattern) > 0 & d_all$type == "tip" & grepl(mag_pattern, d_all$child_node)
 d_all$fill_grp <- factor(
   ifelse(d_all$type == "internal", "Internal branch",
          ifelse(d_all$is_mag_tip, "Seagrass MAG tip", "Other tip")),
   levels = c("Seagrass MAG tip", "Other tip", "Internal branch"))
 
-## 形状：各属一种（pch 21-25 循环），内部枝统一圆
+## Shapes: one per genus (pch 21-25 cycling); internal branches all circles
 gn <- names(genus_dirs)
 d_all$shape_grp <- ifelse(d_all$type == "internal", "Internal branch",
                           as.character(d_all$genus))
@@ -81,8 +81,8 @@ fill_vals <- c("Seagrass MAG tip" = "#D7301F",
                "Other tip"        = "steelblue",
                "Internal branch"  = "grey80")
 
-## ---------- 作图 ----------
-lim <- max(c(d_all$gain, d_all$loss)) * 1.1   # 坐标范围按实际数据自适应
+## ---------- Plotting ----------
+lim <- max(c(d_all$gain, d_all$loss)) * 1.1   # axis range adapts to the actual data
 
 p <- ggplot(d_all, aes(gain, loss)) +
   geom_abline(slope = 1, intercept = 0, linetype = 2, color = "grey55") +

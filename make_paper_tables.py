@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# make_paper_tables.py — 从原始结果自动生成论文补充表 (TSV)
+# make_paper_tables.py — Automatically generate paper supplementary tables (TSV) from raw results
 import glob, os
 import pandas as pd
 
@@ -16,21 +16,21 @@ def rd(path, **kw):
     fs = glob.glob(path)
     return pd.read_csv(fs[0], **kw) if fs else None
 
-# ---------- S1: 全部节点年龄（从 FigTree.tre 的 HPD 注释解析） ----------
+# ---------- S1: All node ages (parsed from HPD annotations in FigTree.tre) ----------
 import re
 rows = []
 for d, g in DIRS.items():
     f = glob.glob(f"{BASE}/{d}/*_round2_results/09_mcmctree/FigTree.tre")[0]
     txt = open(f).read()
-    # 每个 "[&95%HPD={a,b}]" 跟随其后的支；tip 支长==节点年龄的 cherry 跳过
+    # Each "[&95%HPD={a,b}]" is followed by its branch; skip cherries whose tip branch length == node age
     for i, m in enumerate(re.finditer(r"\[&95%HPD=\{([\d.]+),\s*([\d.]+)\}\]:\s*([\d.]+)", txt), 1):
         lo, hi, L = float(m.group(1)), float(m.group(2)), float(m.group(3))
         rows.append({"Genus": g, "Node_index": i,
-                     "Age_Mean": round(L*100, 1),          # 支长上端=节点年龄近似
+                     "Age_Mean": round(L*100, 1),          # Upper end of branch length ≈ node age
                      "HPD_low": round(lo*100, 1), "HPD_high": round(hi*100, 1)})
 pd.DataFrame(rows).to_csv(f"{OUT}/TableS1_node_ages.tsv", sep="\t", index=False)
 
-# ---------- S2: 分支级扩张/收缩（五属合并） ----------
+# ---------- S2: Branch-level expansion/contraction (five genera merged) ----------
 rows = []
 for d, g in DIRS.items():
     x = rd(f"{BASE}/{d}/*_round2_results/10_cafe5/results/branch_events.tsv", sep="\t")
@@ -41,14 +41,14 @@ for d, g in DIRS.items():
     rows.append(x)
 pd.concat(rows).to_csv(f"{OUT}/TableS2_branch_expansion_contraction.tsv", sep="\t", index=False)
 
-# ---------- S3: BAMM 节点速率（五属合并） ----------
+# ---------- S3: BAMM node rates (five genera merged) ----------
 rows = []
 for d, g in DIRS.items():
     x = rd(f"{BASE}/{d}/*_round2_results/11_bamm/node_rates_summary.tsv", sep="\t")
     x.insert(0, "Genus", g); rows.append(x)
 pd.concat(rows).to_csv(f"{OUT}/TableS3_bamm_node_rates.tsv", sep="\t", index=False)
 
-# ---------- S4: 收敛诊断 + 稳定性 ----------
+# ---------- S4: Convergence diagnostics + stability ----------
 rows = []
 for d, g in DIRS.items():
     c = rd(f"{BASE}/{d}/*_round2_results/09_mcmctree/convergence/convergence_summary.csv")
@@ -59,7 +59,7 @@ for d, g in DIRS.items():
               f"warnings = {(c['Status']=='WARNING').sum()}")
 pd.concat(rows).to_csv(f"{OUT}/TableS4_convergence.tsv", sep="\t", index=False)
 
-# ---------- S5: ρ 敏感性（五属合并长表） ----------
+# ---------- S5: ρ sensitivity (five genera merged long table) ----------
 rows = []
 for d, g in DIRS.items():
     f = glob.glob(f"{BASE}/{d}/*_round2_results/09_mcmctree/sensitivity/sensitivity_long.csv")
@@ -68,11 +68,11 @@ for d, g in DIRS.items():
 if rows:
     pd.concat(rows).to_csv(f"{OUT}/TableS5_rho_sensitivity.tsv", sep="\t", index=False)
 
-# ---------- 主文 Table 2 的 Root gene copies 自动补 ----------
+# ---------- Auto-fill Root gene copies for main-text Table 2 ----------
 print("\n=== Table 2 root gene copies ===")
 for d, g in DIRS.items():
     f = glob.glob(f"{BASE}/{d}/*_round2_results/10_cafe5/results/Base_count.tab")
     if f:
         cnt = pd.read_csv(f[0], sep="\t", index_col=0)
-        root_col = [c for c in cnt.columns if re.fullmatch(r"<\d+>", c)][-1]  # 最外层内部节点
+        root_col = [c for c in cnt.columns if re.fullmatch(r"<\d+>", c)][-1]  # Outermost internal node
         print(f"{g}: root gene copies = {int(cnt[root_col].sum())}")

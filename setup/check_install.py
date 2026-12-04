@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-check_install.py — genome_wf 环境安装自检
+check_install.py — genome_wf environment installation self-check
 
-功能：
-  逐个检查 conda 环境是否存在、关键工具是否可调用、Python 库是否可导入，
-  输出确定性的检查报告（全部通过 / 列出缺失项与修复命令）。
+Purpose:
+  Check each conda environment in turn: existence, key tool callability, Python library importability;
+  also check reference database readiness (CheckM2/EggNOG/CARD/antiSMASH, warning-level, non-blocking),
+  and print a deterministic check report (all passed / missing items with fix commands).
 
-用法：
-  python setup/check_install.py           # 检查全部环境
-  python setup/check_install.py genome_wf # 只检查指定环境
+Usage:
+  python setup/check_install.py           # check all environments
+  python setup/check_install.py genome_wf # check only the given environment
 """
 
 import os
@@ -17,7 +18,10 @@ import shutil
 import subprocess
 import sys
 
-# 每个环境: conda 环境名 -> (必检工具命令列表, 需检查的 python 库列表)
+# Central database config file (~/.config/genome_wf/databases.conf)
+DB_CONFIG_FILE = os.path.join(os.path.expanduser("~"), ".config", "genome_wf", "databases.conf")
+
+# Per environment: conda env name -> (required tool commands, python libs to check)
 ENV_CHECKS = {
     "genome_wf": {
         "tools": ["orthofinder", "mafft", "iqtree", "mcmctree", "cafe5",
@@ -46,8 +50,8 @@ def conda_env_exists(conda, env_name):
 
 
 def check_tool(conda, env_name, tool):
-    """conda run 调用工具的 --version/-h，以退出码判定可用性；
-    老软件 (如 PAML 的 mcmctree) 不支持 --version/-h，回退为可执行文件存在性检查"""
+    """Probe a tool via conda run with --version/-h and judge availability by exit code;
+    old software (e.g. PAML's mcmctree) does not support --version/-h, fall back to executable existence check"""
     for probe in (["--version"], ["-h"], ["-v"]):
         try:
             r = subprocess.run([conda, "run", "-n", env_name, tool] + probe,
@@ -55,10 +59,10 @@ def check_tool(conda, env_name, tool):
             if r.returncode == 0:
                 return True, ""
         except subprocess.TimeoutExpired:
-            break  # 参数探测挂起 (常见于无 --version 的老工具), 转存在性检查
+            break  # probe hung (common for old tools without --version), fall back to existence check
         except Exception as e:
             return False, str(e)
-    # 存在性兜底: conda 环境中能找到可执行文件即视为已安装
+    # Existence fallback: the tool counts as installed if the executable is found in the conda env
     try:
         r = subprocess.run([conda, "run", "-n", env_name, "bash", "-c", f"command -v {tool} >/dev/null 2>&1 && echo FOUND"],
                            capture_output=True, text=True, timeout=60)
@@ -66,7 +70,7 @@ def check_tool(conda, env_name, tool):
             return True, ""
     except Exception:
         pass
-    return False, "--version/-h 均返回非零"
+    return False, "both --version/-h returned non-zero"
 
 
 def check_lib(conda, env_name, lib):
@@ -75,46 +79,108 @@ def check_lib(conda, env_name, lib):
     return r.returncode == 0
 
 
+def load_db_config():
+    """Read the central database config file, return {name: path}."""
+    conf = {}
+    if os.path.isfile(DB_CONFIG_FILE):
+        section = None
+        for line in open(DB_CONFIG_FILE, encoding="utf-8"):
+            line = line.strip()
+            if not line or line.startswith(("#", ";")):
+                continue
+            if line.startswith("[") and line.endswith("]"):
+                section = line[1:-1].strip().lower()
+                continue
+            if "=" in line and section == "databases":
+                key, value = line.split("=", 1)
+                conf[key.strip().lower()] = value.strip()
+    return conf
+
+
+def check_databases():
+    """Check reference database readiness (warning level, does not block the self-check)."""
+    print("\n=== Reference databases ===")
+    conf = load_db_config()
+    missing = []
+
+    # CheckM2: env var CHECKM2DB or central config
+    checkm2 = os.environ.get("CHECKM2DB", "") or conf.get("checkm2", "")
+    if checkm2 and os.path.isfile(checkm2):
+        print(f"  ✔ CheckM2 DIAMOND: {checkm2}")
+    else:
+        print("  ⚠ CheckM2 database not configured (QC will be degraded; recommended for real data)")
+        missing.append("checkm2")
+
+    eggnog = os.environ.get("EGGNOG_DB_DIR", "") or conf.get("eggnog", "")
+    if eggnog and (os.path.isfile(os.path.join(eggnog, "eggnog.db"))
+                   or os.path.isfile(os.path.join(eggnog, "eggnog_mmseqs.dmnd"))):
+        print(f"  ✔ EggNOG v5: {eggnog}")
+    else:
+        print("  ⚠ EggNOG database not configured (functional annotation Step 4 will be skipped)")
+        missing.append("eggnog")
+
+    card = os.environ.get("RGI_DB_DIR", "") or conf.get("card", "")
+    if card and os.path.isfile(os.path.join(card, "card.json")):
+        print(f"  ✔ CARD: {card}")
+    else:
+        print("  ⚠ CARD database not configured (RGI AMR gene Step 5 will be skipped)")
+        missing.append("card")
+
+    antismash = conf.get("antismash", "")
+    if antismash and os.path.isdir(antismash):
+        print(f"  ✔ antiSMASH: {antismash}")
+    else:
+        print("  ⚠ antiSMASH database not configured (secondary metabolism Step 44 will be skipped)")
+        missing.append("antismash")
+
+    if missing:
+        print("\n  → One command to fetch the missing databases:")
+        print("     python setup/download_databases.py --db-root ~/databases"
+              + (f" --only {','.join(missing)}" if len(missing) < 4 else ""))
+        print(f"     Once ready they are written to {DB_CONFIG_FILE} automatically; no extra args needed at pipeline runtime")
+
+
 def main():
     targets = sys.argv[1:] or list(ENV_CHECKS)
     conda = find_conda()
     if not conda:
-        print("✖ 未找到 conda/mamba，请先安装 miniconda/miniforge 并加入 PATH")
+        print("✖ conda/mamba not found; install miniconda/miniforge first and add it to PATH")
         sys.exit(1)
-    print(f"使用包管理器: {os.path.basename(conda)}")
+    print(f"Package manager: {os.path.basename(conda)}")
 
     n_missing = 0
     for env_name in targets:
         if env_name not in ENV_CHECKS:
-            print(f"✖ 未知环境: {env_name} (可选: {', '.join(ENV_CHECKS)})")
+            print(f"✖ Unknown environment: {env_name} (choices: {', '.join(ENV_CHECKS)})")
             sys.exit(1)
-        print(f"\n=== 环境 {env_name} ===")
+        print(f"\n=== Environment {env_name} ===")
         if not conda_env_exists(conda, env_name):
-            print(f"  ✖ conda 环境不存在 → 修复: mamba env create -f envs/{env_name}.yml")
+            print(f"  ✖ conda environment missing → fix: mamba env create -f envs/{env_name}.yml")
             n_missing += 1
             continue
-        print("  ✔ conda 环境存在")
+        print("  ✔ conda environment exists")
         for tool in ENV_CHECKS[env_name]["tools"]:
             ok, msg = check_tool(conda, env_name, tool)
             if ok:
-                print(f"  ✔ 工具 {tool}")
+                print(f"  ✔ tool {tool}")
             else:
-                print(f"  ✖ 工具 {tool} 不可用 ({msg})")
-                print(f"     修复: conda run -n {env_name} mamba install -c bioconda {tool.lower()}")
+                print(f"  ✖ tool {tool} unavailable ({msg})")
+                print(f"     fix: conda run -n {env_name} mamba install -c bioconda {tool.lower()}")
                 n_missing += 1
         for lib in ENV_CHECKS[env_name]["libs"]:
             if check_lib(conda, env_name, lib):
-                print(f"  ✔ 库 {lib}")
+                print(f"  ✔ lib {lib}")
             else:
-                print(f"  ✖ 库 {lib} 不可导入")
-                print(f"     修复: conda run -n {env_name} pip install {lib}")
+                print(f"  ✖ lib {lib} not importable")
+                print(f"     fix: conda run -n {env_name} pip install {lib}")
                 n_missing += 1
 
     print("\n" + "=" * 48)
     if n_missing == 0:
-        print("✔ 自检全部通过，可以运行 genome_wf.py")
+        print("✔ All checks passed; genome_wf.py is ready to run")
+        check_databases()
     else:
-        print(f"✖ 共 {n_missing} 项缺失，请按上方修复命令处理")
+        print(f"✖ {n_missing} item(s) missing; follow the fix commands above")
         sys.exit(1)
 
 

@@ -1,105 +1,123 @@
 # genome-wf
 
-细菌基因组泛基因组分析一站式流水线：从原始基因组 FASTA 到物种分化时间、基因家族扩张收缩、功能富集与论文级图表，两个入口脚本 + 一个网页平台完成全部流程。
+An all-in-one pipeline for bacterial pangenome analysis: from raw genome FASTA files to species divergence times, gene family expansion/contraction, functional enrichment, and publication-ready figures. Two entry scripts plus a web platform cover the entire workflow.
 
-## 功能总览
+## Feature Overview
 
-| 入口 | 功能 |
+| Entry point | Description |
 |---|---|
-| `genome_wf.py` | 主流程：质检 (CheckM2/barrnap/tRNAscan-SE) → 基因预测 (Prodigal) → ANI/AAI (FastANI+CompareM) → 功能注释 (EggNOG / RGI / antiSMASH) → OrthoFinder 直系同源 → MAFFT 比对 → IQ-TREE 建树 → MCMCtree 分化时间 → CAFE5 基因家族扩张收缩 |
-| `analysis_wf.py` | 下游分析总成：论文补充表 (TableS1-S5)、CAFE5 枝级扩张收缩表、节点年龄汇总、ARG 矩阵与机制分类、功能富集、软件版本清单，以及 chronograms / expansion-contraction / rho 敏感性等 R 出图模块 |
-| `webapp/` | Streamlit 网页平台：表单配置并运行上述两个脚本，实时日志、模块可用性检查、结果在线预览与打包下载 |
+| `genome_wf.py` | Main pipeline: quality assessment (CheckM2/barrnap/tRNAscan-SE) → gene prediction (Prodigal) → ANI/AAI (FastANI + CompareM) → functional annotation (EggNOG / RGI / antiSMASH) → OrthoFinder orthology → MAFFT alignment → IQ-TREE tree inference → MCMCtree divergence times → CAFE5 gene family expansion/contraction |
+| `analysis_wf.py` | Downstream analysis hub: supplementary tables (TableS1-S5), CAFE5 branch-level expansion/contraction tables, node-age summaries, ARG matrices and mechanism classification, functional enrichment, software version inventory, plus R plotting modules (chronograms / expansion-contraction / rho sensitivity, etc.) |
+| `webapp/` | Streamlit web platform: configure and run both scripts through forms, with live logs, module availability checks, in-browser result preview, and bundled downloads |
 
-## 环境要求
+## Requirements
 
-- Linux / macOS / WSL2，推荐 8 核以上
-- conda（miniforge/miniconda/mamba 均可）
-- Python ≥ 3.9（运行入口脚本）
+- Linux / macOS / WSL2; 8+ CPU cores recommended
+- conda (miniforge/miniconda/mamba all work)
+- Python ≥ 3.9 (to run the entry scripts)
 
-## 快速开始
+## Quick Start
 
 ```bash
-# 1. 创建 5 个 conda 环境（mamba 约 5-15 分钟，conda 约 20-40 分钟，视网速而定；
-#    脚本会自动优先使用 mamba，未安装时自动装进 base 环境）
+# 1. One-step installation: create all 5 conda environments (mamba takes ~5-15 min,
+#    conda ~20-40 min depending on network speed), then automatically run the
+#    environment self-check and (in interactive mode) ask whether to download
+#    reference databases as well
 bash install.sh
-
-# 2. 自检环境与工具
-conda run -n genome_wf python setup/check_install.py
-
-# 3.（可选）下载 EggNOG / CARD 数据库
-conda run -n genome_wf python setup/download_databases.py --db-root ~/databases
+#    Use --with-databases to skip the prompt and download databases directly:
+#    bash install.sh --with-databases
 ```
 
-主流程一条命令跑完（含下游分析）：
+Internally, `install.sh` performs the following in sequence: create environments → `setup/check_install.py` self-check (per-item checks for tools/libraries/databases with fix commands) → optional `setup/download_databases.py` database download.
+
+```bash
+# 2. Download/complete reference databases separately (CheckM2 ~9GB, EggNOG ~45GB,
+#    CARD, antiSMASH ~10GB)
+python setup/download_databases.py --db-root ~/databases
+#    To fetch only one database:
+#    python setup/download_databases.py --db-root ~/databases --only checkm2
+#    Re-running the same command after an interruption resumes automatically;
+#    databases that are already in place are skipped
+```
+
+Once the databases are ready, their paths are written automatically to the central
+config file `~/.config/genome_wf/databases.conf`. **After that, no database
+arguments are needed when running the pipeline** (CheckM2/EggNOG/CARD/antiSMASH
+paths are all loaded automatically).
+Command-line arguments and environment variables (`CHECKM2DB` / `EGGNOG_DB_DIR` /
+`RGI_DB_DIR` / `--antismash-extra "--databases ..."`) can still override the config file.
+
+Run the full main pipeline (including downstream analyses) in one command:
 
 ```bash
 python genome_wf.py -i genomes/ -o results/ -t 16 --run-analysis
 ```
 
-常用参数：
+Common options:
 
 ```bash
-# 化石校准与外群均在 calibration.tsv 中指定，止步于建树
+# Fossil calibrations and the outgroup are specified in calibration.tsv; stop after tree inference
 python genome_wf.py -i genomes/ -o results/ \
     --calibration-file calibration.tsv \
     --stop-at 8
 ```
 
-输入文件模板见 `templates/` 目录，可直接复制修改使用：
+Input file templates are provided in `templates/`; copy and edit them directly:
 
-- `calibration_template.tsv` — 分子钟校准与外群配置（Tab 分隔三列：Type/Targets/Calibration；outgroup 行同时替代 `--outgroup` 参数；年龄单位为 100 Myr）
-- `metadata_template.csv` — CAFE5/BAMM 代表基因组配置（Genome,Is_Rep 两列；仅做分化时间分析时无需提供）
+- `calibration_template.tsv` — molecular clock calibrations and outgroup config (three tab-separated columns: Type/Targets/Calibration; the outgroup row also replaces the `--outgroup` argument; ages are in units of 100 Myr)
+- `metadata_template.csv` — representative genome config for CAFE5/BAMM (columns Genome, Is_Rep; not required for divergence-time-only analyses)
 
-下游分析可单独运行任意模块：
+Any downstream module can also be run on its own:
 
 ```bash
-# 查看当前结果目录下哪些模块可运行
+# List which modules can run on the current results directory
 python analysis_wf.py -r results/ --list
 
-# 运行全部可运行模块
+# Run all runnable modules
 python analysis_wf.py -r results/ --all
 
-# 只跑节点年龄与 CAFE5 枝级表
+# Run only node ages and the CAFE5 branch-level table
 python analysis_wf.py -r results/ -m mcmctree_node_ages -m cafe_branch_table \
     --name Photobacterium --outgroup "^Shewanella |^Vibrio "
 ```
 
-网页平台：
+Web platform:
 
 ```bash
 streamlit run webapp/app.py
 ```
 
-## 冒烟测试
+## Smoke Test
 
-`test/tiny_dataset/` 提供确定性合成基因组生成器（5 个 ~377 kb 人工基因组，不含任何真实数据），一键验证安装与主流程：
+`test/tiny_dataset/` ships a deterministic synthetic genome generator (5 artificial genomes of ~377 kb each, no real data) to verify the installation and the main pipeline in one shot:
 
 ```bash
-bash test/run_smoke_test.sh        # quick：自检 + 质检 + ANI
-bash test/run_smoke_test.sh full   # 完整跑到 IQ-TREE 建树
+bash test/run_smoke_test.sh        # quick: self-check + quality assessment + ANI
+bash test/run_smoke_test.sh full   # full run up to IQ-TREE tree inference
 ```
 
-在 Linux/WSL 环境 full 模式实测通过（6/6），对应工具版本见 `setup/software_versions_smoke_test.json`。
+The full mode has been verified on Linux/WSL (6/6 passing); the corresponding tool versions are listed in `setup/software_versions_smoke_test.json`.
 
-## 目录结构
+## Repository Layout
 
 ```
-├── genome_wf.py            # 主流程
-├── analysis_wf.py          # 下游分析总成（模块调度器）
-├── *_cli.R                 # 参数化 R 出图/汇总脚本（由 analysis_wf 桥接调用）
-├── envs/                   # 5 个 conda 环境定义 (genome_wf/ov/egg/rgi/antismash)
-├── templates/              # 输入文件模板（校准/外群、代表基因组）
-├── cloud_platform/         # 在线多用户任务平台（FastAPI 服务端 + Worker 执行端 + 网页）
-├── setup/                  # 安装自检、数据库下载、版本清单、代谢基因集配置 (metabolism_gene_sets.json)
-├── test/                   # 合成数据冒烟测试
-└── webapp/                 # Streamlit 网页平台
+├── genome_wf.py            # Main pipeline
+├── analysis_wf.py          # Downstream analysis hub (module dispatcher)
+├── *_cli.R                 # Parameterized R plotting/summary scripts (invoked via analysis_wf)
+├── envs/                   # 5 conda environment definitions (genome_wf/ov/egg/rgi/antismash)
+├── templates/              # Input file templates (calibration/outgroup, representative genomes)
+├── cloud_platform/         # Online multi-user task platform (FastAPI server + worker + web UI)
+├── setup/                  # Install self-check, database downloads, version inventory,
+│                           #   metabolism gene set config (metabolism_gene_sets.json)
+├── test/                   # Synthetic-data smoke test
+└── webapp/                 # Streamlit web platform
 ```
 
-其余根目录脚本为流水线内部组件或独立小工具（CAzy/COG/KEGG 统计、BGC 统计、系统发育图等），均可单独调用 `--help` 查看。
+The remaining root-level scripts are internal pipeline components or standalone utilities (CAzy/COG/KEGG statistics, BGC statistics, phylogenetic figures, etc.); each supports `--help`.
 
-## 引用
+## Citation
 
-如本工具对您的研究有帮助，欢迎引用本仓库。论文方法学描述素材可参考 `genome_wf.py` 各步骤 docstring 与运行日志（自动记录软件版本与参数）。
+If this tool helps your research, please cite this repository. For methods-section material, refer to the per-step docstrings in `genome_wf.py` and its run logs (software versions and parameters are recorded automatically).
 
 ## License
 

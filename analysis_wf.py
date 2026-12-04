@@ -2,44 +2,44 @@
 # -*- coding: utf-8 -*-
 # ============================================================================
 #
-#  analysis_wf.py — genome_wf.py 流水线结果下游分析总成脚本
+#  analysis_wf.py — Master downstream-analysis driver for genome_wf.py pipeline results
 #  =====================================================
 #
-#  【定位】
-#    genome_wf.py 负责从基因组 FASTA 到注释/建树/定年/基因家族动态的核心流水线；
-#    本脚本负责其**下游分析与出图的总成调度**：扫描流水线结果目录，检查每个
-#    分析模块的前置输入是否齐备，按需运行（内置模块直接执行，外部模块桥接调
-#    用现有 python/R 脚本），后续逐步把外部脚本参数化后内嵌迁移进来。
+#  [Positioning]
+#    genome_wf.py handles the core pipeline from genome FASTA to annotation/tree
+#    building/dating/gene-family dynamics; this script handles the **master orchestration
+#    of downstream analysis and plotting**: scan the pipeline results directory, check each
+#    analysis module's prerequisites and run on demand (built-ins execute directly, externals bridge-call existing python/R scripts; externals will gradually be parameterized in).
 #
-#  【用法】
-#    检查哪些分析可以跑（不执行任何分析）：
-#      python analysis_wf.py -r <genome_wf结果目录> --list
+#  [Usage]
+#    Check which analyses can run (executes nothing):
+#      python analysis_wf.py -r <genome_wf results dir> --list
 #
-#    运行全部当前可用的分析模块：
-#      python analysis_wf.py -r <results目录> --all
+#    Run all currently available analysis modules:
+#      python analysis_wf.py -r <results dir> --all
 #
-#    运行指定模块（可多选）：
-#      python analysis_wf.py -r <results目录> -m inventory -m functional
+#    Run specific modules (multiple allowed):
+#      python analysis_wf.py -r <results dir> -m inventory -m functional
 #
-#    附带元数据（功能富集类模块需要 main_metadata.csv 时）：
-#      python analysis_wf.py -r <results目录> --all --meta /path/main_metadata.csv
+#    With metadata (needed by functional-enrichment modules requiring main_metadata.csv):
+#      python analysis_wf.py -r <results dir> --all --meta /path/main_metadata.csv
 #
-#  【模块清单】(status: ready=已接入可运行 / pending=待参数化迁移)
-#    inventory              结果目录清点与各模块可用性报告        ready (内置)
-#    versions               软件版本清单 software_versions.json   ready (内置)
-#    paper_tables           论文补充表 TableS1-S5                 ready (内置 python 版)
-#    mcmctree_node_ages     节点年龄权威附表 (R, 最短HPD口径)      ready (桥接)
-#    cafe_branch_table      CAFE5 枝级扩张/收缩表(权威口径)        ready (内置 python 版)
-#    arg_matrix             ARG 计数矩阵汇总                      ready (内置 python 版)
-#    arg_mechanism          ARG 机制/药物类别解析                  ready (内置 python 版)
-#    functional             功能富集主分析 (functional_analysis)  ready (桥接)
-#    enrichment_legacy      KO/CAZy/COG/ARG Fisher 富集(旧版)     ready (桥接)
-#    summarize_functional   功能富集结果复核与整合报告             ready (桥接)
-#    ...R 出图与 BAMM/树图/元数据构建等模块                        pending
+#  [Module list] (status: ready=wired in and runnable / pending=awaiting parameterized migration)
+#    inventory              results-directory inventory and per-module availability report   ready (built-in)
+#    versions               software version list software_versions.json   ready (built-in)
+#    paper_tables           paper supplementary tables TableS1-S5          ready (built-in python version)
+#    mcmctree_node_ages     authoritative node-age appendix table (R, shortest-HPD scope)   ready (bridged)
+#    cafe_branch_table      CAFE5 branch-level expansion/contraction table (authoritative scope)   ready (built-in python version)
+#    arg_matrix             ARG count-matrix summary                       ready (built-in python version)
+#    arg_mechanism          ARG mechanism/drug-class parsing               ready (built-in python version)
+#    functional             main functional-enrichment analysis (functional_analysis)  ready (bridged)
+#    enrichment_legacy      KO/CAZy/COG/ARG Fisher enrichment (legacy)     ready (bridged)
+#    summarize_functional   functional-enrichment recheck and integration report    ready (bridged)
+#    ...R plotting and BAMM/tree figure/metadata construction modules       pending
 #
-#  【依赖】
-#    python: pandas (inventory 需要)；被桥接脚本自身的依赖见各脚本头部。
-#    R:      Rscript 及各待迁移脚本所需的包（迁移完成前不涉及）。
+#  [Dependencies]
+#    python: pandas (needed by inventory); for bridged scripts' own dependencies see each script's header.
+#    R:      Rscript and packages required by scripts awaiting migration (not involved until migrated).
 #
 # ============================================================================
 
@@ -56,7 +56,7 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 
 
 # ======================================================================
-# 通用输出工具（与 genome_wf.py 风格一致）
+# Generic output utilities (consistent with genome_wf.py style)
 # ======================================================================
 def banner(title):
     print("\n" + "=" * 64)
@@ -81,198 +81,198 @@ def skip(text):
 
 
 # ======================================================================
-# 模块注册表
+# Module registry
 # ---------------------------------------------------------------------
-# 每个 module:
-#   id         模块标识 (--module 用)
-#   name       中文名称
-#   status     "ready" 已接入 / "pending" 待参数化迁移
-#   required   前置输入检查: results 目录下的相对路径列表（存在其一即可用
-#              时用 any=True；默认需全部存在）
-#   runner     ready 模块的执行函数 (ctx, module) -> bool
-#   note       补充说明（pending 模块写明迁移要点）
+# Each module:
+#   id         module identifier (used by --module)
+#   name       display name
+#   status     "ready" wired in / "pending" awaiting parameterized migration
+#   required   prerequisite-input check: relative paths under the results directory
+#              (use any=True when any one existing is enough; by default all must exist)
+#   runner     execution function of a ready module (ctx, module) -> bool
+#   note       additional notes (pending modules state migration key points)
 # ======================================================================
 MODULES = [
-    # ---------- 内置模块 ----------
+    # ---------- Built-in modules ----------
     {
         "id": "inventory",
-        "name": "结果目录清点与可用性报告",
+        "name": "results-directory inventory and availability report",
         "status": "ready",
         "required": [],
         "runner": "run_inventory",
-        "note": "内置模块，无前置依赖，输出 90_analysis/inventory.json + inventory.csv",
+        "note": "built-in module, no prerequisites; outputs 90_analysis/inventory.json + inventory.csv",
     },
     {
         "id": "versions",
-        "name": "软件版本清单 (software_versions.json, 发表流程复现记录)",
+        "name": "software version list (software_versions.json, publication pipeline reproducibility record)",
         "status": "ready",
         "required": [],
         "runner": "run_versions",
-        "note": "内置模块，无前置依赖；收集 python 包 / R 包 / conda 环境内工具版本",
+        "note": "built-in module, no prerequisites; collects python packages / R packages / tool versions inside conda environments",
     },
-    # ---------- 桥接模块（调用现有 python 脚本） ----------
+    # ---------- Bridged modules (call existing python scripts) ----------
     {
         "id": "functional",
-        "name": "功能富集主分析 v3.6 (KO/CAZy/COG/ARG/BGC, 种级主检验+属内Fisher)",
+        "name": "main functional enrichment analysis v3.6 (KO/CAZy/COG/ARG/BGC, species-level main tests + within-genus Fisher)",
         "status": "ready",
         "required": ["04_eggnog", "05_rgi"],
         "runner": "run_functional_analysis",
         "extra_required_files": ["__meta__"],
-        "note": "需要 --meta main_metadata.csv（含 Genome/Is_Rep/genus 等列）",
+        "note": "requires --meta main_metadata.csv (with Genome/Is_Rep/genus etc. columns)",
     },
     {
         "id": "enrichment_legacy",
-        "name": "KO/CAZy/COG/ARG Fisher 富集（早期统一框架版）",
+        "name": "KO/CAZy/COG/ARG Fisher enrichment (early unified-framework version)",
         "status": "ready",
         "required": ["04_eggnog", "05_rgi"],
         "runner": "run_eggnog_rgi_analysis",
         "extra_required_files": ["__meta__"],
-        "note": "与 functional 模块部分重叠，按需选用",
+        "note": "partially overlaps with the functional module; choose as needed",
     },
     {
         "id": "summarize_functional",
-        "name": "功能富集结果复核与整合报告",
+        "name": "functional-enrichment recheck and integration report",
         "status": "ready",
         "required": ["main_metadata.csv"],
         "runner": "run_summarize_functional",
-        "note": "依赖 functional 模块输出（results/90_analysis/functional/）",
+        "note": "depends on functional module outputs (results/90_analysis/functional/)",
     },
-    # ---------- 待迁移模块（记录前置输入，便于逐步参数化并入） ----------
+    # ---------- Modules awaiting migration (prerequisites recorded to ease gradual parameterized merge-in) ----------
     {
         "id": "fig_chronograms",
-        "name": "R: 定年树拼板 (fig_chronograms_cli.R; 单 results 目录=单面板, 多属拼板直接调用 R 脚本传多个 属名=路径)",
+        "name": "R: dated-tree panel (fig_chronograms_cli.R; one results dir = one panel, for multi-genus panels call the R script directly with multiple genus=path)",
         "status": "ready",
         "required": ["09_mcmctree/FigTree.tre"],
         "runner": "run_fig_chronograms",
-        "note": "依赖 ggtree/patchwork/ape/scales; 需要 --meta metadata.tsv; 已在真实数据验证",
+        "note": "depends on ggtree/patchwork/ape/scales; requires --meta metadata.tsv; validated on real data",
     },
     {
         "id": "fig_expansion_contraction",
-        "name": "R: 基因家族扩张/收缩散点图 (fig_expansion_contraction_cli.R; 多属合并图直接调用 R 脚本传多个 属名=路径)",
+        "name": "R: gene-family expansion/contraction scatter plot (fig_expansion_contraction_cli.R; for multi-genus merged figures call the R script directly with multiple genus=path)",
         "status": "ready",
         "required": ["10_cafe5/results/Base_change.tab"],
         "runner": "run_fig_expansion_contraction",
-        "note": "依赖 ggplot2/ggrepel; --mags 提供 MAG 正则; 已在真实数据验证(gain/loss 与权威 rds 全等)",
+        "note": "depends on ggplot2/ggrepel; --mags provides MAG regex; validated on real data (gain/loss identical to authoritative rds)",
     },
     {
         "id": "fig_cafe_sig_heatmap",
-        "name": "R: CAFE 显著家族热图 (3.fig_cafe_sig_heatmap.R)",
+        "name": "R: CAFE significant-family heatmap (3.fig_cafe_sig_heatmap.R)",
         "status": "pending",
         "required": ["10_cafe5/results/Base_change.tab", "04_eggnog"],
-        "note": "需 Orthogroups 文件与 metadata.tsv；pheatmap/dplyr",
+        "note": "needs Orthogroups file and metadata.tsv; pheatmap/dplyr",
     },
     {
         "id": "fig_bamm_nshifts",
-        "name": "R: BAMM shift 后验分布与诊断 (4.fig_bamm_nshifts.R)",
+        "name": "R: BAMM shift posterior distribution and diagnostics (4.fig_bamm_nshifts.R)",
         "status": "pending",
         "required": ["11_bamm/mcmc_out.txt", "11_bamm/event_data.txt"],
         "note": "BAMMtools/coda",
     },
     {
         "id": "fig_rho_sensitivity",
-        "name": "R: 节点年龄 ρ 敏感性图+汇总表 (fig_rho_sensitivity_cli.R)",
+        "name": "R: node-age ρ sensitivity plot + summary table (fig_rho_sensitivity_cli.R)",
         "status": "ready",
         "required": ["09_mcmctree/sensitivity/sensitivity_wide.csv"],
         "runner": "run_fig_rho_sensitivity",
-        "note": "仅依赖 ggplot2 (dplyr/tidyr 已 base R 复刻); CSV 字节级 UTF-8 写出; 已与权威汇总表对比(仅 1 列历史口径差异)",
+        "note": "depends only on ggplot2 (dplyr/tidyr reimplemented in base R); CSV written byte-level UTF-8; compared against authoritative summary table (only 1 column with a historical scope difference)",
     },
     {
         "id": "fig_rate_vs_time",
-        "name": "R: 分支时长 vs 替换速率散点 (6.fig_rate_vs_time.R)",
+        "name": "R: branch duration vs substitution-rate scatter (6.fig_rate_vs_time.R)",
         "status": "pending",
         "required": ["09_mcmctree/branch_rates_tmp.csv"],
-        "note": "patchwork；branch_rates_tmp.csv 由 genome_wf 09.2 模块产出",
+        "note": "patchwork; branch_rates_tmp.csv is produced by the genome_wf 09.2 module",
     },
     {
         "id": "cafe_branch_table",
-        "name": "CAFE5 枝级扩张/收缩表 (cafe5_bamm_table.R 权威口径, 内置 python 版)",
+        "name": "CAFE5 branch-level expansion/contraction table (cafe5_bamm_table.R authoritative scope, built-in python version)",
         "status": "ready",
         "required": ["10_cafe5/results/Base_report.cafe", "10_cafe5/results/Base_asr.tre"],
         "runner": "run_cafe_branch_table",
-        "note": "N_expanded/contracted=report 家族数, Copy gain/loss/delta=Base_asr.tre 差分; --meta/--mags 增强标签",
+        "note": "N_expanded/contracted = report family counts, Copy gain/loss/delta = Base_asr.tre differences; --meta/--mags enhance labels",
     },
     {
         "id": "cafe5_bamm_table",
-        "name": "R: CAFE5/BAMM 结果汇总大表 (cafe5_bamm_table.R, 仅 BAMM 部分待迁移)",
+        "name": "R: CAFE5/BAMM results summary master table (cafe5_bamm_table.R, only the BAMM part awaits migration)",
         "status": "pending",
         "required": ["11_bamm/mcmc_out.txt"],
-        "note": "枝级表已内置为 cafe_branch_table; 剩 BAMM 属级汇总+逐tip表 (BAMMtools)",
+        "note": "branch-level table built in as cafe_branch_table; remaining: BAMM genus-level summary + per-tip table (BAMMtools)",
     },
     {
         "id": "mcmctree_node_ages",
-        "name": "R: MCMCtree 节点年龄附表 (mcmctree_node_ages_cli.R)",
+        "name": "R: MCMCtree node-age appendix table (mcmctree_node_ages_cli.R)",
         "status": "ready",
         "required": ["09_mcmctree/mcmc.txt", "09_mcmctree/FigTree.tre"],
         "runner": "run_mcmctree_node_ages",
-        "note": "年龄=mcmc.txt 后验均值, HPD=最短区间; --meta/--outgroup 可选增强",
+        "note": "ages = mcmc.txt posterior means, HPD = shortest interval; --meta/--outgroup optional enhancements",
     },
     {
         "id": "tree_pub_plot",
-        "name": "R: 出版级系统发育树 (main_tree.R / genus_tree.R)",
+        "name": "R: publication-grade phylogenetic tree (main_tree.R / genus_tree.R)",
         "status": "pending",
         "required": ["08_iqtree"],
-        "note": "需 treefile 与 metadata.tsv；treeio/ggtree",
+        "note": "needs treefile and metadata.tsv; treeio/ggtree",
     },
     {
         "id": "build_metadata",
-        "name": "主元数据构建 (build_main_metadata.py)",
+        "name": "master metadata construction (build_main_metadata.py)",
         "status": "pending",
         "required": [],
-        "note": "输入为 antiSMASH bgc_summary.csv + taxa_final.xlsx，项目特定，迁移时统一为通用列名",
+        "note": "inputs are antiSMASH bgc_summary.csv + taxa_final.xlsx, project-specific; unify to generic column names when migrating",
     },
     {
         "id": "arg_matrix",
-        "name": "ARG 计数矩阵汇总 (内置移植 extract_rgi_results.py)",
+        "name": "ARG count-matrix summary (built-in port of extract_rgi_results.py)",
         "status": "ready",
         "required": ["05a_card_visualization/ARG_summary.csv"],
         "runner": "run_arg_matrix",
-        "note": "每基因组拷贝/种类统计; --pairs 属=路径,... 多属时产出合并矩阵; --mags 标记 MAG",
+        "note": "per-genome copy/type statistics; --pairs genus=path,... produces a merged matrix for multiple genera; --mags flags MAGs",
     },
     {
         "id": "arg_mechanism",
-        "name": "ARG 耐药机制/药物类别解析 (内置移植 extract_rgi_mechanism.py)",
+        "name": "ARG resistance mechanism/drug-class parsing (built-in port of extract_rgi_mechanism.py)",
         "status": "ready",
         "required": ["05_rgi"],
         "runner": "run_arg_mechanism",
-        "note": "解析 05_rgi/<基因组>/<基因组>.txt (Perfect/Strict); 长表+机制/药物矩阵+全局对比",
+        "note": "parses 05_rgi/<genome>/<genome>.txt (Perfect/Strict); long table + mechanism/drug matrices + global comparison",
     },
     {
         "id": "resistance_candidates",
-        "name": "候选基因耐药机制汇总 (extract_resistance_mechanism.py)",
+        "name": "candidate-gene resistance-mechanism summary (extract_resistance_mechanism.py)",
         "status": "pending",
         "required": [],
-        "note": "依赖流水线外的 <MAG>_Functional_Candidates.csv / _Detailed_Stats.csv (外部候选基因分析脚本产物), 保留原脚本桥接",
+        "note": "depends on pipeline-external <MAG>_Functional_Candidates.csv / _Detailed_Stats.csv (outputs of an external candidate-gene analysis script); keep bridging the original script",
     },
     {
         "id": "paper_tables",
-        "name": "论文补充表 TableS1-S5 (内置 python 版)",
+        "name": "paper supplementary tables TableS1-S5 (built-in python version)",
         "status": "ready",
         "required": ["09_mcmctree"],
         "runner": "run_paper_tables",
-        "note": "S1 节点年龄/S2 扩张收缩/S3 BAMM速率/S4 收敛/S5 rho敏感性; --mags 指定 MAG 集合",
+        "note": "S1 node ages/S2 expansion contraction/S3 BAMM rates/S4 convergence/S5 rho sensitivity; --mags specifies the MAG set",
     },
     {
         "id": "kegg_genus_mag",
-        "name": "属内 MAG 碳氮硫代谢 KO 热图 (kegg_genus_mag.py)",
+        "name": "within-genus MAG C/N/S metabolism KO heatmap (kegg_genus_mag.py)",
         "status": "pending",
         "required": ["04_eggnog"],
-        "note": "依赖 genome_wf 的 METABOLISM_KO_GENES 字典，可改为 import genome_wf 或复制字典",
+        "note": "depends on genome_wf's METABOLISM_KO_GENES dict; can import genome_wf or copy the dict",
     },
     {
         "id": "collect_results",
-        "name": "关键结果归档 (collect_mcmctree_results.py / collect_cafe_bamm.py)",
+        "name": "key results archiving (collect_mcmctree_results.py / collect_cafe_bamm.py)",
         "status": "pending",
         "required": ["09_mcmctree", "10_cafe5", "11_bamm"],
-        "note": "现需 paths.json 配置，迁移时改为直接扫描 results 目录",
+        "note": "currently needs a paths.json config; switch to scanning the results directory directly when migrating",
     },
 ]
 
 
 # ======================================================================
-# 前置输入检查
+# Prerequisite-input check
 # ======================================================================
 def check_required(results_dir, module):
-    """返回 (available, missing_list)。required 中目录只需存在即可。"""
+    """Return (available, missing_list). Directories in required only need to exist."""
     missing = []
     for rel in module.get("required", []):
         path = os.path.join(results_dir, rel)
@@ -280,7 +280,7 @@ def check_required(results_dir, module):
             missing.append(rel)
     for rel in module.get("extra_required_files", []):
         if rel == "__meta__":
-            continue  # meta 由 ctx['meta'] 检查
+            continue  # meta is checked via ctx['meta']
         path = os.path.join(results_dir, rel)
         if not os.path.exists(path):
             missing.append(rel)
@@ -288,43 +288,43 @@ def check_required(results_dir, module):
 
 
 def module_meta_ok(ctx, module):
-    """检查模块是否需要 --meta 且已提供"""
+    """Check whether the module requires --meta and whether it has been provided"""
     if "__meta__" in module.get("extra_required_files", []):
         return bool(ctx.get("meta") and os.path.exists(ctx["meta"]))
     return True
 
 
 # ======================================================================
-# 内置模块: inventory — 结果目录清点
+# Built-in module: inventory — results-directory inventory
 # ======================================================================
 STEP_DIRS = {
-    "01_genome_quality": "基因组质量评估 (CheckM2/barrnap/tRNAscan)",
-    "02_prodigal": "蛋白编码基因预测",
-    "03_fastani_comparem": "ANI/AAI 计算",
-    "04_eggnog": "EggNOG 功能注释",
-    "04a_metabolism_cog": "代谢通路热图与 COG 统计",
-    "04b_cazy": "CAZy 分析",
-    "04c_kegg": "KEGG 分析",
-    "04d_antismash": "antiSMASH BGC 注释",
-    "05_rgi": "RGI 耐药基因注释",
-    "06_orthofinder": "OrthoFinder 同源聚类",
-    "07_mafft": "MAFFT 比对",
-    "08_iqtree": "IQ-TREE 建树",
-    "09_mcmctree": "MCMCtree 分歧时间",
-    "10_cafe5": "CAFE5 基因家族动态",
-    "11_bamm": "BAMM 宏进化速率",
-    "90_analysis": "下游分析总成输出",
+    "01_genome_quality": "genome quality assessment (CheckM2/barrnap/tRNAscan)",
+    "02_prodigal": "protein-coding gene prediction",
+    "03_fastani_comparem": "ANI/AAI computation",
+    "04_eggnog": "EggNOG functional annotation",
+    "04a_metabolism_cog": "metabolic-pathway heatmap and COG statistics",
+    "04b_cazy": "CAZy analysis",
+    "04c_kegg": "KEGG analysis",
+    "04d_antismash": "antiSMASH BGC annotation",
+    "05_rgi": "RGI resistance-gene annotation",
+    "06_orthofinder": "OrthoFinder homolog clustering",
+    "07_mafft": "MAFFT alignment",
+    "08_iqtree": "IQ-TREE tree building",
+    "09_mcmctree": "MCMCtree divergence dating",
+    "10_cafe5": "CAFE5 gene-family dynamics",
+    "11_bamm": "BAMM macroevolutionary rates",
+    "90_analysis": "downstream analysis master output",
 }
 
 
 def run_versions(ctx, module):
-    """收集 software_versions.json: python 包 / R 包 / conda 环境内工具版本。
-    发表流程的复现记录 (Phase 1 第 7 条)。缺 conda 或 R 时对应部分标记 unavailable。"""
+    """Collect software_versions.json: python packages / R packages / tool versions inside conda environments.
+    Reproducibility record of the publication pipeline (Phase 1 item 7). Mark the corresponding section unavailable when conda or R is missing."""
     out_dir = os.path.join(ctx["results"], "90_analysis")
     os.makedirs(out_dir, exist_ok=True)
-    banner("versions — 软件版本清单")
+    banner("versions — software version list")
 
-    # PATH 兜底: 非交互 shell (cron/CI/nohup) 下 conda 不在 PATH 时探测常见安装位置
+    # PATH fallback: probe common install locations when conda is not on PATH in non-interactive shells (cron/CI/nohup)
     def _find_bin(name, env=None):
         found = shutil.which(name)
         if found:
@@ -342,7 +342,7 @@ def run_versions(ctx, module):
 
     report = {"generated_at": time.strftime("%Y-%m-%d %H:%M:%S"), "python": {}, "r": {}, "conda_tools": {}}
 
-    # ---- python + 关键包
+    # ---- python + key packages
     report["python"]["executable"] = sys.executable
     report["python"]["version"] = sys.version.split()[0]
     for pkg in ("pandas", "numpy", "scipy", "matplotlib", "statsmodels",
@@ -355,7 +355,7 @@ def run_versions(ctx, module):
         except ImportError:
             report["python"][pkg] = None
 
-    # ---- R + 包 (Rscript 可用时; PATH 或 conda env genome_wf 内)
+    # ---- R + packages (when Rscript is available; via PATH or the conda env genome_wf)
     rscript = shutil.which("Rscript") or _find_bin("Rscript", env="genome_wf")
     if rscript:
         try:
@@ -373,12 +373,12 @@ def run_versions(ctx, module):
                     report["r"][parts[0]] = parts[1]
         except Exception as e:
             report["r"]["error"] = str(e)
-        ok(f"R 版本: {report['r'].get('R', '检测失败')}" if report["r"] else "R 检测失败")
+        ok(f"R version: {report['r'].get('R', 'detection failed')}" if report["r"] else "R detection failed")
     else:
-        report["r"] = {"unavailable": "未找到 Rscript (PATH 与 conda env genome_wf)"}
-        skip("Rscript 不可用，R 部分跳过")
+        report["r"] = {"unavailable": "Rscript not found (PATH and conda env genome_wf)"}
+        skip("Rscript unavailable; R section skipped")
 
-    # ---- conda 环境内工具版本
+    # ---- tool versions inside conda environments
     conda = shutil.which("mamba") or shutil.which("conda") or _find_bin("mamba") or _find_bin("conda")
     env_tools = {
         "genome_wf": ["prodigal", "mafft", "iqtree", "mcmctree", "cafe5", "fastANI",
@@ -393,7 +393,7 @@ def run_versions(ctx, module):
         ansi_re = _re.compile(r"\x1b\[[0-9;]*m")
 
         def _clean_version(raw):
-            """清洗 --version 输出: 去 ANSI 色码; usage/error 类输出视为无干净版本号"""
+            """Clean --version output: strip ANSI color codes; treat usage/error-like output as no clean version number"""
             raw = ansi_re.sub("", raw).strip()
             if not raw:
                 return None
@@ -407,7 +407,7 @@ def run_versions(ctx, module):
             chk = subprocess.run([conda, "env", "list"], capture_output=True, text=True)
             env_exists = any(line.split()[0] == env for line in (chk.stdout or "").splitlines() if line.strip())
             if not env_exists:
-                env_report["status"] = "环境不存在"
+                env_report["status"] = "environment does not exist"
             else:
                 for t in tools:
                     ver = None
@@ -418,7 +418,7 @@ def run_versions(ctx, module):
                     except Exception:
                         ver = None
                     if not ver:
-                        # 老软件 (如 PAML mcmctree) 无 --version: 确认可执行文件存在即可
+                        # Old software (e.g. PAML mcmctree) has no --version: confirming the executable exists is enough
                         try:
                             r2 = subprocess.run([conda, "run", "-n", env, "bash", "-c",
                                                  f"command -v {t} >/dev/null 2>&1 && echo FOUND"],
@@ -429,15 +429,15 @@ def run_versions(ctx, module):
                             pass
                     env_report[t] = ver
             report["conda_tools"][env] = env_report
-        ok("conda 环境工具版本已探测")
+        ok("conda environment tool versions probed")
     else:
-        report["conda_tools"] = {"unavailable": "未检测到 conda/mamba"}
-        skip("未检测到 conda/mamba，工具版本部分跳过")
+        report["conda_tools"] = {"unavailable": "conda/mamba not detected"}
+        skip("conda/mamba not detected; tool-version section skipped")
 
     out_json = os.path.join(out_dir, "software_versions.json")
     with open(out_json, "w", encoding="utf-8") as f:
         json.dump(report, f, ensure_ascii=False, indent=2)
-    ok(f"软件版本清单已保存: {out_json}")
+    ok(f"Software version list saved: {out_json}")
     return True
 
 
@@ -446,7 +446,7 @@ def run_inventory(ctx, module):
     out_dir = os.path.join(results_dir, "90_analysis")
     os.makedirs(out_dir, exist_ok=True)
 
-    banner("inventory — 结果目录清点")
+    banner("inventory — results-directory inventory")
     inventory = {"generated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
                  "results_dir": results_dir, "steps": {}, "modules": {}}
 
@@ -455,7 +455,7 @@ def run_inventory(ctx, module):
         path = os.path.join(results_dir, d)
         n_files = sum(len(files) for _, _, files in os.walk(path)) if os.path.isdir(path) else 0
         inventory["steps"][d] = {"exists": os.path.isdir(path), "n_files": n_files, "desc": desc}
-        rows.append({"Item": d, "Type": "流水线步骤目录", "Exists": os.path.isdir(path),
+        rows.append({"Item": d, "Type": "pipeline step directory", "Exists": os.path.isdir(path),
                      "N_Files": n_files, "Desc": desc})
 
     for m in MODULES:
@@ -466,10 +466,10 @@ def run_inventory(ctx, module):
             "name": m["name"], "status": m["status"], "available": avail,
             "runnable": runnable, "missing": missing,
         }
-        state = "可运行" if runnable else ("待迁移" if m["status"] == "pending" else "缺前置输入")
-        rows.append({"Item": m["id"], "Type": "分析模块", "Exists": runnable,
+        state = "runnable" if runnable else ("awaiting migration" if m["status"] == "pending" else "missing prerequisites")
+        rows.append({"Item": m["id"], "Type": "analysis module", "Exists": runnable,
                      "N_Files": 0, "Desc": f"{m['name']} [{state}]"
-                     + (f" 缺少: {', '.join(missing)}" if missing else "")})
+                     + (f" missing: {', '.join(missing)}" if missing else "")})
 
     out_json = os.path.join(out_dir, "inventory.json")
     with open(out_json, "w", encoding="utf-8") as f:
@@ -479,51 +479,51 @@ def run_inventory(ctx, module):
         import pandas as pd
         out_csv = os.path.join(out_dir, "inventory.csv")
         pd.DataFrame(rows).to_csv(out_csv, index=False, encoding="utf-8-sig")
-        ok(f"清点报告已保存: {out_csv}")
+        ok(f"Inventory report saved: {out_csv}")
     except ImportError:
-        skip("未安装 pandas，仅输出 JSON 版清点报告")
-    ok(f"清点报告已保存: {out_json}")
+        skip("pandas not installed; only the JSON inventory report is written")
+    ok(f"Inventory report saved: {out_json}")
 
-    info("模块可用性一览:")
+    info("Module availability overview:")
     for m in MODULES:
         avail, missing = check_required(results_dir, m)
         meta_ok = module_meta_ok(ctx, m)
         if m["status"] == "ready":
             if avail and meta_ok:
-                ok(f"  {m['id']:<26} 可运行")
+                ok(f"  {m['id']:<26} runnable")
             else:
-                miss = ", ".join(missing) if missing else "缺 --meta 元数据"
-                fail(f"  {m['id']:<26} 缺前置输入: {miss}")
+                miss = ", ".join(missing) if missing else "missing --meta metadata"
+                fail(f"  {m['id']:<26} missing prerequisites: {miss}")
         else:
-            skip(f"  {m['id']:<26} 待迁移 — {m['note']}")
+            skip(f"  {m['id']:<26} awaiting migration — {m['note']}")
     return True
 
 
 # ======================================================================
-# 桥接模块：调用现有脚本
+# Bridged modules: call existing scripts
 # ======================================================================
 def run_python_script(script_name, args, ctx):
-    """调用与本脚本同目录的 python 脚本，实时转发输出"""
+    """Call a python script in this script's directory, forwarding output in real time"""
     script_path = os.path.join(ctx["scripts_dir"], script_name)
     if not os.path.exists(script_path):
-        fail(f"脚本不存在: {script_path}")
+        fail(f"Script not found: {script_path}")
         return False
     cmd = [sys.executable, script_path] + args
-    info(f"运行: {' '.join(cmd)}")
+    info(f"Running: {' '.join(cmd)}")
     try:
         result = subprocess.run(cmd)
         if result.returncode == 0:
-            ok(f"{script_name} 运行完成")
+            ok(f"{script_name} finished")
             return True
-        fail(f"{script_name} 退出码 {result.returncode}")
+        fail(f"{script_name} exit code {result.returncode}")
         return False
     except Exception as e:
-        fail(f"{script_name} 运行异常: {e}")
+        fail(f"{script_name} run error: {e}")
         return False
 
 
 def run_functional_analysis(ctx, module):
-    # 输出统一写入 90_analysis/functional，避免覆盖上游流水线的 analysis_and_plot/ 权威结果
+    # Write outputs uniformly to 90_analysis/functional, avoiding overwriting the upstream pipeline's authoritative analysis_and_plot/ results
     out_dir = os.path.join(ctx["results"], "90_analysis", "functional")
     args = ["--eggnog-dir", os.path.join(ctx["results"], "04_eggnog"),
             "--rgi-dir", os.path.join(ctx["results"], "05_rgi"),
@@ -551,14 +551,14 @@ def run_summarize_functional(ctx, module):
 
 
 def run_mcmctree_node_ages(ctx, module):
-    """桥接调用参数化 R 脚本 mcmctree_node_ages_cli.R"""
+    """Bridge-call the parameterized R script mcmctree_node_ages_cli.R"""
     rscript = shutil.which("Rscript")
     if not rscript:
-        fail("未找到 Rscript。请安装 R 并确保 Rscript 在 PATH 中，或通过 conda 环境提供。")
+        fail("Rscript not found. Please install R and ensure Rscript is on PATH, or provide it via a conda environment.")
         return False
     script_path = os.path.join(ctx["scripts_dir"], "mcmctree_node_ages_cli.R")
     if not os.path.exists(script_path):
-        fail(f"脚本不存在: {script_path}")
+        fail(f"Script not found: {script_path}")
         return False
     out_dir = os.path.join(ctx["results"], "90_analysis")
     cmd = [rscript, script_path, "--results", ctx["results"], "--outdir", out_dir]
@@ -568,55 +568,55 @@ def run_mcmctree_node_ages(ctx, module):
         cmd += ["--outgroup", ctx["outgroup"]]
     if ctx.get("name"):
         cmd += ["--project", ctx["name"]]
-    info(f"运行: {' '.join(cmd)}")
+    info(f"Running: {' '.join(cmd)}")
     try:
         result = subprocess.run(cmd)
         if result.returncode == 0:
-            ok("mcmctree_node_ages_cli.R 运行完成")
+            ok("mcmctree_node_ages_cli.R finished")
             return True
-        fail(f"Rscript 退出码 {result.returncode}")
+        fail(f"Rscript exit code {result.returncode}")
         return False
     except Exception as e:
-        fail(f"Rscript 运行异常: {e}")
+        fail(f"Rscript run error: {e}")
         return False
 
 
 def _rscript_or_fail():
     rscript = shutil.which("Rscript")
     if not rscript:
-        fail("未找到 Rscript。请安装 R 并确保 Rscript 在 PATH 中，或通过 conda 环境提供。")
+        fail("Rscript not found. Please install R and ensure Rscript is on PATH, or provide it via a conda environment.")
     return rscript
 
 
 def run_fig_rho_sensitivity(ctx, module):
-    """桥接调用 fig_rho_sensitivity_cli.R（单 results 目录）。"""
+    """Bridge-call fig_rho_sensitivity_cli.R (single results directory)."""
     rscript = _rscript_or_fail()
     if not rscript:
         return False
     script_path = os.path.join(ctx["scripts_dir"], "fig_rho_sensitivity_cli.R")
     if not os.path.exists(script_path):
-        fail(f"脚本不存在: {script_path}")
+        fail(f"Script not found: {script_path}")
         return False
     genus = ctx.get("name") or os.path.basename(os.path.normpath(ctx["results"]))
     cmd = [rscript, script_path, "--results", ctx["results"],
            "--genus", genus, "--outdir", os.path.join(ctx["results"], "90_analysis", "rho_sensitivity")]
-    info(f"运行: {' '.join(cmd)}")
+    info(f"Running: {' '.join(cmd)}")
     result = subprocess.run(cmd)
     if result.returncode == 0:
-        ok(f"fig_rho_sensitivity 完成 ({genus})")
+        ok(f"fig_rho_sensitivity finished ({genus})")
         return True
-    fail(f"Rscript 退出码 {result.returncode}")
+    fail(f"Rscript exit code {result.returncode}")
     return False
 
 
 def run_fig_expansion_contraction(ctx, module):
-    """桥接调用 fig_expansion_contraction_cli.R（单 results 目录=单属; 多属合并图请直接调用 R 脚本传 genus-pairs）。"""
+    """Bridge-call fig_expansion_contraction_cli.R (single results dir = single genus; for multi-genus merged figures call the R script directly with genus-pairs)."""
     rscript = _rscript_or_fail()
     if not rscript:
         return False
     script_path = os.path.join(ctx["scripts_dir"], "fig_expansion_contraction_cli.R")
     if not os.path.exists(script_path):
-        fail(f"脚本不存在: {script_path}")
+        fail(f"Script not found: {script_path}")
         return False
     genus = ctx.get("name") or os.path.basename(os.path.normpath(ctx["results"]))
     pairs = f"{genus}={ctx['results']}"
@@ -624,42 +624,42 @@ def run_fig_expansion_contraction(ctx, module):
            "--outdir", os.path.join(ctx["results"], "90_analysis")]
     if ctx.get("mags"):
         cmd += ["--mag-pattern", "|".join(ctx["mags"])]
-    info(f"运行: {' '.join(cmd)}")
+    info(f"Running: {' '.join(cmd)}")
     result = subprocess.run(cmd)
     if result.returncode == 0:
-        ok(f"fig_expansion_contraction 完成 ({genus})")
+        ok(f"fig_expansion_contraction finished ({genus})")
         return True
-    fail(f"Rscript 退出码 {result.returncode}")
+    fail(f"Rscript exit code {result.returncode}")
     return False
 
 
 def run_fig_chronograms(ctx, module):
-    """桥接调用 fig_chronograms_cli.R（单 results 目录=单面板; 多属拼板请直接调用 R 脚本传 genus-pairs）。"""
+    """Bridge-call fig_chronograms_cli.R (single results dir = single panel; for multi-genus panels call the R script directly with genus-pairs)."""
     rscript = _rscript_or_fail()
     if not rscript:
         return False
     script_path = os.path.join(ctx["scripts_dir"], "fig_chronograms_cli.R")
     if not os.path.exists(script_path):
-        fail(f"脚本不存在: {script_path}")
+        fail(f"Script not found: {script_path}")
         return False
     if not ctx.get("meta"):
-        fail("fig_chronograms 需要 --meta metadata.tsv（含 Abbreviation/Genus/Species name/Revised strain ID/Group 列）")
+        fail("fig_chronograms requires --meta metadata.tsv (with Abbreviation/Genus/Species name/Revised strain ID/Group columns)")
         return False
     genus = ctx.get("name") or os.path.basename(os.path.normpath(ctx["results"]))
     pairs = f"{genus}={ctx['results']}"
     cmd = [rscript, script_path, "--genus-pairs", pairs, "--meta", ctx["meta"],
            "--outdir", os.path.join(ctx["results"], "90_analysis")]
-    info(f"运行: {' '.join(cmd)}")
+    info(f"Running: {' '.join(cmd)}")
     result = subprocess.run(cmd)
     if result.returncode == 0:
-        ok(f"fig_chronograms 完成 ({genus})")
+        ok(f"fig_chronograms finished ({genus})")
         return True
-    fail(f"Rscript 退出码 {result.returncode}")
+    fail(f"Rscript exit code {result.returncode}")
     return False
 
 
 def strip_num_prefix(name):
-    """去掉基因组名的 'NN_' 数字前缀，还原原始名 (与 extract_rgi_*.py 一致)"""
+    """Strip the 'NN_' numeric prefix from a genome name, restoring the original name (consistent with extract_rgi_*.py)"""
     s = str(name).strip()
     if "_" in s:
         head, rest = s.split("_", 1)
@@ -669,14 +669,14 @@ def strip_num_prefix(name):
 
 
 def build_cafe_branch_table(results_dir, genus, meta_path="", mag_set=()):
-    """CAFE5 枝级扩张/收缩表（移植 cafe5_bamm_table.R 的权威口径）。
+    """CAFE5 branch-level expansion/contraction table (port of the cafe5_bamm_table.R authoritative scope).
 
-    N_expanded / N_contracted 来自 Base_report.cafe 的 Expansion / Decrease 行
-    （发生扩张/收缩的家族数）；Copy_gain / Copy_loss / Copy_delta 来自
-    Base_asr.tre 全家族拷贝数逐枝差分（相对父节点）。tip 标签用 metadata.tsv
-    的 Genus + 种加词 + 菌株号（MAG 行加 " *"），缺 metadata 时降级为缩写名。
-    返回 DataFrame（含 root_families / asr_bad_lines / n_families 属性），
-    前置输入缺失或解析失败返回 None。
+    N_expanded / N_contracted come from the Expansion / Decrease rows of Base_report.cafe
+    (families that expanded/contracted); Copy_gain / Copy_loss / Copy_delta come from
+    per-branch differences of whole-family copy numbers in Base_asr.tre (vs parent).
+    Tip labels use metadata.tsv Genus + species epithet + strain ID (MAG rows get " *");
+    fall back to the abbreviated name when metadata is missing.
+    Returns a DataFrame (with root_families / asr_bad_lines / n_families attributes); None when prerequisites missing or parsing fails.
     """
     import re
     import numpy as np
@@ -719,7 +719,7 @@ def build_cafe_branch_table(results_dir, genus, meta_path="", mag_set=()):
         return None
     tip_abr = {int(t[2]): t[1] for t in tips_meta}
 
-    # Base_asr.tre → 家族 × 节点 拷贝数矩阵
+    # Base_asr.tre -> family × node copy-number matrix
     al = [l.strip() for l in open(asr, encoding="utf-8", errors="replace")]
     al = [l for l in al if l.lower().startswith("tree")]
     tip_re = re.compile(r"\d{2}_[^:<]*<(\d+)>\*?_(\d+):")
@@ -739,13 +739,13 @@ def build_cafe_branch_table(results_dir, genus, meta_path="", mag_set=()):
         for nid, c in {**tids, **iids}.items():
             M[i, nid - 1] = c
 
-    # 父节点映射: 配对 k 的两个子节点父节点 = ntip + k (1 基)
+    # Parent mapping: the parent of the two children of pair k = ntip + k (1-based)
     parent = [0] * (n_nodes + 1)
     for k, (a, b) in enumerate(pairs, start=1):
         parent[a] = ntip + k
         parent[b] = ntip + k
 
-    # metadata → Fig 标签 (Genus 种加词 菌株号, MAG 加 " *")
+    # metadata -> Fig labels (Genus species epithet strain ID, MAGs get " *")
     fig_by_abr = {}
     if meta_path and os.path.exists(meta_path):
         sep = "\t" if meta_path.lower().endswith((".tsv", ".txt")) else ","
@@ -777,7 +777,7 @@ def build_cafe_branch_table(results_dir, genus, meta_path="", mag_set=()):
             copy_gain, copy_loss = int(np.maximum(dvec, 0).sum()), int(np.minimum(dvec, 0).sum())
             copy_delta = int(dvec.sum())
         else:
-            copy_gain = copy_loss = copy_delta = "NA"   # 根节点无父枝 (与 R write.csv 的 NA 一致)
+            copy_gain = copy_loss = copy_delta = "NA"   # root node has no parent branch (consistent with R write.csv NA)
         ne, nc = _val_at(exp_t, nd), _val_at(dec_t, nd)
         rows.append({
             "Genus": genus, "Caf_node": nd,
@@ -797,11 +797,11 @@ def build_cafe_branch_table(results_dir, genus, meta_path="", mag_set=()):
 
 
 def run_paper_tables(ctx, module):
-    """内置移植版论文补充表生成（源自 make_paper_tables.py，单结果目录通用化）。
+    """Built-in ported paper-supplementary-table generator (from make_paper_tables.py, generalized to a single results directory).
 
-    S1 节点年龄(FigTree.tre HPD 注释解析)、S2 分支扩张收缩、S3 BAMM 节点速率、
-    S4 收敛诊断、S5 rho 敏感性；另打印 root gene copies。
-    每张表独立可选：对应输入缺失时跳过该表，不影响其余表。
+    S1 node ages (FigTree.tre HPD annotation parsing), S2 branch expansion/contraction,
+    S3 BAMM node rates, S4 convergence diagnostics, S5 rho sensitivity; also prints root gene copies.
+    Each table is independently optional: when its inputs are missing, that table is skipped without affecting the rest.
     """
     import re
     import pandas as pd
@@ -814,17 +814,17 @@ def run_paper_tables(ctx, module):
     n_tables = 0
 
     def rd(rel, **kw):
-        """读取 results 下相对路径文件（glob 首个命中），缺失返回 None"""
+        """Read a file at a relative path under results (glob first hit); returns None if missing"""
         fs = glob.glob(os.path.join(results_dir, rel))
         return pd.read_csv(fs[0], **kw) if fs else None
 
-    banner(f"paper_tables — 论文补充表 (Genus 列 = {genus})")
+    banner(f"paper_tables — paper supplementary tables (Genus column = {genus})")
 
-    # ---------- S1: 全部节点年龄 ----------
-    # 权威口径 = mcmc.txt 各 t_ 列后验均值 + FigTree.tre HPD 最短区间（由已验证的
-    # mcmctree_node_ages_cli.R 计算，与原 mcmctree_table_node_ages.R 逐字段一致）。
-    # 无 Rscript 时降级为 FigTree.tre HPD 中点近似（age=(lo+hi)/2），并明确提示口径差异。
-    # 注意：原 make_paper_tables.py 用支长当年龄近似，会丢根节点且数值失真，已废弃该口径。
+    # ---------- S1: all node ages ----------
+    # Authoritative scope = mcmc.txt posterior means of each t_ column + FigTree.tre shortest HPD intervals
+    # (computed by the validated mcmctree_node_ages_cli.R, field-identical to the original mcmctree_table_node_ages.R).
+    # Without Rscript, fall back to a FigTree.tre HPD midpoint approximation (age=(lo+hi)/2), noting the scope difference.
+    # Note: the original make_paper_tables.py used branch lengths as an age approximation, losing the root node and distorting values; deprecated.
     figtree = os.path.join(results_dir, "09_mcmctree", "FigTree.tre")
     mcmc_txt = os.path.join(results_dir, "09_mcmctree", "mcmc.txt")
     s1_done = False
@@ -838,25 +838,25 @@ def run_paper_tables(ctx, module):
                 cmd += ["--meta", ctx["meta"]]
             if ctx.get("outgroup"):
                 cmd += ["--outgroup", ctx["outgroup"]]
-            info("S1 运行权威口径: " + " ".join(cmd))
+            info("S1 running authoritative scope: " + " ".join(cmd))
             res = subprocess.run(cmd, capture_output=True, text=True)
             na_csv = os.path.join(out_dir, "node_ages.csv")
             if res.returncode == 0 and os.path.exists(na_csv):
-                na = pd.read_csv(na_csv, dtype=str)   # 原样保留 R 输出的数值格式，避免 1684 → 1684.0
+                na = pd.read_csv(na_csv, dtype=str)   # keep R's numeric formatting as-is, avoiding 1684 -> 1684.0
                 na.to_csv(os.path.join(out_dir, "TableS1_node_ages.tsv"), sep="\t", index=False)
-                ok(f"TableS1_node_ages.tsv ({len(na)} 行, mcmc.txt 后验均值口径, "
-                   f"来自 mcmctree_node_ages_cli.R)")
+                ok(f"TableS1_node_ages.tsv ({len(na)} rows, mcmc.txt posterior-mean scope, "
+                   f"from mcmctree_node_ages_cli.R)")
                 n_tables += 1
                 s1_done = True
             else:
                 tail = (res.stderr or res.stdout or "").strip().splitlines()[-3:]
-                fail("mcmctree_node_ages_cli.R 运行失败，S1 将降级为 HPD 中点近似。"
-                     "R 输出尾部: " + " | ".join(tail))
+                fail("mcmctree_node_ages_cli.R failed; S1 will fall back to the HPD midpoint approximation."
+                     "R output tail: " + " | ".join(tail))
         elif not rscript:
-            fail("未找到 Rscript，S1 将降级为 HPD 中点近似口径 (建议安装 R 或将 Rscript 加入 PATH)")
+            fail("Rscript not found; S1 will fall back to the HPD midpoint approximation (install R or add Rscript to PATH)")
     if not s1_done and os.path.exists(figtree):
         if not os.path.exists(mcmc_txt):
-            info("缺 09_mcmctree/mcmc.txt，仅能用 FigTree.tre HPD 中点近似年龄")
+            info("Missing 09_mcmctree/mcmc.txt; only FigTree.tre HPD midpoint ages can be approximated")
         txt = re.sub(r"\s+", "", open(figtree).read())
         i1, i2 = txt.find("("), txt.find(";", txt.find("("))
         s = txt[i1:i2] if 0 <= i1 < i2 else ""
@@ -868,25 +868,25 @@ def run_paper_tables(ctx, module):
                 if m:
                     lo, hi = float(m.group(1)), float(m.group(2))
                 if lo is None:
-                    continue          # 无 HPD 的注释块（如 rate）跳过
+                    continue          # skip annotation blocks without HPD (e.g. rate)
                 rows.append({"Genus": genus, "Node_index": len(rows) + 1,
                              "Age_Mean": round((lo + hi) / 2 * 100, 1),
                              "HPD_low": round(lo * 100, 1), "HPD_high": round(hi * 100, 1)})
         if rows:
             out_csv = os.path.join(out_dir, "TableS1_node_ages.tsv")
             pd.DataFrame(rows).to_csv(out_csv, sep="\t", index=False)
-            ok(f"TableS1_node_ages.tsv ({len(rows)} 个节点, HPD 中点近似口径)")
+            ok(f"TableS1_node_ages.tsv ({len(rows)} nodes, HPD midpoint approximation scope)")
             n_tables += 1
         else:
-            fail("FigTree.tre 中未解析到 95%HPD 注释，TableS1 未生成")
+            fail("No 95%HPD annotations parsed from FigTree.tre; TableS1 not generated")
     elif not s1_done:
-        skip("缺 09_mcmctree/FigTree.tre，TableS1 跳过")
+        skip("Missing 09_mcmctree/FigTree.tre; TableS1 skipped")
 
-    # ---------- S2: 分支级扩张/收缩 ----------
-    # 输入优先级:
-    #   ① 10_cafe5/results/branch_events.tsv            (旧版手工文件, 历史项目可能存在)
-    #   ② 10_cafe5/branch_events_data.tsv               (genome_wf Step 6 可视化导出)
-    #   ③ Base_report.cafe + Base_asr.tre 权威推导       (cafe5_bamm_table.R 口径, python 移植)
+    # ---------- S2: branch-level expansion/contraction ----------
+    # Input priority:
+    #   (1) 10_cafe5/results/branch_events.tsv   (legacy manual file, may exist in historical projects)
+    #   (2) 10_cafe5/branch_events_data.tsv      (genome_wf Step 6 visualization export)
+    #   (3) Base_report.cafe + Base_asr.tre authoritative derivation (cafe5_bamm_table.R scope, python port)
     x = rd(os.path.join("10_cafe5", "results", "branch_events.tsv"), sep="\t")
     if x is not None and "child_node" in x.columns:
         x.insert(0, "Genus", genus)
@@ -895,7 +895,7 @@ def run_paper_tables(ctx, module):
         x["Is_seagrass_MAG"] = ["yes" if c in mag_set else "" for c in x["child_node"]]
         x.to_csv(os.path.join(out_dir, "TableS2_branch_expansion_contraction.tsv"),
                  sep="\t", index=False)
-        ok(f"TableS2_branch_expansion_contraction.tsv ({len(x)} 行, 来源: branch_events.tsv)")
+        ok(f"TableS2_branch_expansion_contraction.tsv ({len(x)} rows, source: branch_events.tsv)")
         n_tables += 1
     else:
         x = rd(os.path.join("10_cafe5", "branch_events_data.tsv"), sep="\t")
@@ -906,83 +906,83 @@ def run_paper_tables(ctx, module):
             x["Is_seagrass_MAG"] = ["yes" if c in mag_set else "" for c in x["child_node"]]
             x.to_csv(os.path.join(out_dir, "TableS2_branch_expansion_contraction.tsv"),
                      sep="\t", index=False)
-            ok(f"TableS2_branch_expansion_contraction.tsv ({len(x)} 行, "
-               f"来源: 10_cafe5/branch_events_data.tsv)")
+            ok(f"TableS2_branch_expansion_contraction.tsv ({len(x)} rows, "
+               f"source: 10_cafe5/branch_events_data.tsv)")
             n_tables += 1
         else:
             bt = build_cafe_branch_table(results_dir, genus, ctx.get("meta", ""), mag_set)
             if bt is not None:
                 bt.to_csv(os.path.join(out_dir, "TableS2_branch_expansion_contraction.tsv"),
                           sep="\t", index=False)
-                ok(f"TableS2_branch_expansion_contraction.tsv ({len(bt)} 行, "
-                   f"来源: Base_report.cafe + Base_asr.tre 权威推导; "
-                   f"ASR 家族 {bt.attrs['n_families']}, 异常行 {bt.attrs['asr_bad_lines']}, "
-                   f"根家族 {bt.attrs['root_families']})")
+                ok(f"TableS2_branch_expansion_contraction.tsv ({len(bt)} rows, "
+                   f"source: Base_report.cafe + Base_asr.tre authoritative derivation; "
+                   f"ASR families {bt.attrs['n_families']}, bad lines {bt.attrs['asr_bad_lines']}, "
+                   f"root families {bt.attrs['root_families']})")
                 n_tables += 1
             else:
-                skip("缺 branch_events.tsv / branch_events_data.tsv / "
-                     "Base_report.cafe+Base_asr.tre，TableS2 跳过")
+                skip("Missing branch_events.tsv / branch_events_data.tsv / "
+                     "Base_report.cafe+Base_asr.tre; TableS2 skipped")
 
-    # ---------- S3: BAMM 节点速率 ----------
+    # ---------- S3: BAMM node rates ----------
     x = rd(os.path.join("11_bamm", "node_rates_summary.tsv"), sep="\t")
     if x is not None:
         x.insert(0, "Genus", genus)
         x.to_csv(os.path.join(out_dir, "TableS3_bamm_node_rates.tsv"),
                  sep="\t", index=False)
-        ok(f"TableS3_bamm_node_rates.tsv ({len(x)} 行)")
+        ok(f"TableS3_bamm_node_rates.tsv ({len(x)} rows)")
         n_tables += 1
     else:
-        skip("缺 11_bamm/node_rates_summary.tsv，TableS3 跳过")
+        skip("Missing 11_bamm/node_rates_summary.tsv; TableS3 skipped")
 
-    # ---------- S4: 收敛诊断 ----------
+    # ---------- S4: convergence diagnostics ----------
     x = rd(os.path.join("09_mcmctree", "convergence", "convergence_summary.csv"))
     if x is not None:
         x.insert(0, "Genus", genus)
         x.to_csv(os.path.join(out_dir, "TableS4_convergence.tsv"), sep="\t", index=False)
         extra = ""
         if {"R_hat", "Min_ESS", "Status"}.issubset(x.columns):
-            extra = (f"，R̂ max = {x['R_hat'].max():.4f}, "
+            extra = (f", R̂ max = {x['R_hat'].max():.4f}, "
                      f"ESS min = {x['Min_ESS'].min():.0f}, "
                      f"warnings = {(x['Status'] == 'WARNING').sum()}")
-        ok(f"TableS4_convergence.tsv ({len(x)} 行){extra}")
+        ok(f"TableS4_convergence.tsv ({len(x)} rows){extra}")
         n_tables += 1
     else:
-        skip("缺 09_mcmctree/convergence/convergence_summary.csv，TableS4 跳过")
+        skip("Missing 09_mcmctree/convergence/convergence_summary.csv; TableS4 skipped")
 
-    # ---------- S5: rho 敏感性长表 ----------
+    # ---------- S5: rho sensitivity long table ----------
     x = rd(os.path.join("09_mcmctree", "sensitivity", "sensitivity_long.csv"))
     if x is not None:
         x.insert(0, "Genus", genus)
         x.to_csv(os.path.join(out_dir, "TableS5_rho_sensitivity.tsv"),
                  sep="\t", index=False)
-        ok(f"TableS5_rho_sensitivity.tsv ({len(x)} 行)")
+        ok(f"TableS5_rho_sensitivity.tsv ({len(x)} rows)")
         n_tables += 1
     else:
-        skip("缺 09_mcmctree/sensitivity/sensitivity_long.csv，TableS5 跳过")
+        skip("Missing 09_mcmctree/sensitivity/sensitivity_long.csv; TableS5 skipped")
 
-    # ---------- root gene copies（打印） ----------
+    # ---------- root gene copies (printed) ----------
     cnt = rd(os.path.join("10_cafe5", "results", "Base_count.tab"), sep="\t", index_col=0)
     if cnt is not None:
         root_cols = [c for c in cnt.columns if re.fullmatch(r"<\d+>", str(c))]
         if root_cols:
             info(f"root gene copies = {int(cnt[root_cols[-1]].sum())}")
         else:
-            skip("Base_count.tab 中未识别 <N> 形式的根节点列")
+            skip("No <N>-style root node column recognized in Base_count.tab")
     else:
-        skip("缺 10_cafe5/results/Base_count.tab，root gene copies 未计算")
+        skip("Missing 10_cafe5/results/Base_count.tab; root gene copies not computed")
 
     if n_tables == 0:
-        fail("未生成任何补充表（前置输入全部缺失）")
+        fail("No supplementary tables generated (all prerequisites missing)")
         return False
-    ok(f"共生成 {n_tables} 张补充表 → {out_dir}")
+    ok(f"Generated {n_tables} supplementary tables -> {out_dir}")
     return True
 
 
 def run_cafe_branch_table(ctx, module):
-    """内置版 CAFE5 枝级扩张/收缩表 (cafe5_bamm_table.R 权威口径 python 移植)。
+    """Built-in CAFE5 branch-level expansion/contraction table (python port of the cafe5_bamm_table.R authoritative scope).
 
-    输出 TableS_CAFE5_branches.csv: 每节点 家族数 / 扩张收缩家族数 /
-    全家族拷贝 gain/loss/delta；tip 标签来自 metadata（MAG 加 " *"）。
+    Outputs TableS_CAFE5_branches.csv: per node, family counts / expanded-contracted family
+    counts / whole-family copy gain/loss/delta; tip labels come from metadata (MAGs get " *").
     """
     import pandas as pd
 
@@ -991,21 +991,21 @@ def run_cafe_branch_table(ctx, module):
     os.makedirs(out_dir, exist_ok=True)
     genus = ctx.get("name") or os.path.basename(results_dir.rstrip("/\\"))
 
-    banner("cafe_branch_table — CAFE5 枝级扩张/收缩表 (权威口径)")
+    banner("cafe_branch_table — CAFE5 branch-level expansion/contraction table (authoritative scope)")
     df = build_cafe_branch_table(results_dir, genus, ctx.get("meta", ""),
                                  set(ctx.get("mags") or []))
     if df is None:
-        fail("缺 10_cafe5/results/Base_report.cafe 或 Base_asr.tre，模块跳过")
+        fail("Missing 10_cafe5/results/Base_report.cafe or Base_asr.tre; module skipped")
         return False
     out_csv = os.path.join(out_dir, "TableS_CAFE5_branches.csv")
     df.to_csv(out_csv, index=False)
-    ok(f"{out_csv} ({len(df)} 行)")
-    info(f"ASR 家族数 = {df.attrs['n_families']}, 解析异常行 = {df.attrs['asr_bad_lines']}, "
-         f"根节点家族数 = {df.attrs['root_families']} (可与此前的 root_fam 常量对账)")
+    ok(f"{out_csv} ({len(df)} rows)")
+    info(f"ASR families = {df.attrs['n_families']}, parse-bad lines = {df.attrs['asr_bad_lines']}, "
+         f"root node families = {df.attrs['root_families']} (can be reconciled with the earlier root_fam constant)")
     return True
 
 
-# --- ARG 分析（内置移植 extract_rgi_results.py / extract_rgi_mechanism.py）---
+# --- ARG analysis (built-in port of extract_rgi_results.py / extract_rgi_mechanism.py) ---
 
 KNOWN_CALIBRATION_TAXA = [
     "Pseudomonas aeruginosa", "Shewanella oneidensis", "Vibrio cholerae",
@@ -1014,7 +1014,7 @@ KNOWN_CALIBRATION_TAXA = [
 
 
 def _arg_jobs(ctx):
-    """返回 [(属名, results目录)]：--pairs 多属模式优先，否则单目录模式。"""
+    """Return [(genus, results dir)]: --pairs multi-genus mode takes priority, otherwise single-directory mode."""
     jobs = []
     if ctx.get("pairs"):
         for g, p in ctx["pairs"].items():
@@ -1026,11 +1026,11 @@ def _arg_jobs(ctx):
 
 
 def run_arg_matrix(ctx, module):
-    """RGI/CARD ARG 计数矩阵汇总 (移植 extract_rgi_results.py)。
+    """RGI/CARD ARG count-matrix summary (port of extract_rgi_results.py).
 
-    输入 05a_card_visualization/ARG_summary.csv (genome_wf Step 55 产物)。
-    输出: ARG_per_genome_summary.csv (每属); 多属 (--pairs) 时另产出
-    ARG_combined_matrix.csv (跨属合并, MAG 行排前, 按总拷贝降序)。
+    Input 05a_card_visualization/ARG_summary.csv (genome_wf Step 55 output).
+    Outputs: ARG_per_genome_summary.csv (per genus); with multiple genera (--pairs), additionally
+    ARG_combined_matrix.csv (cross-genus merged, MAG rows first, sorted by total copies descending).
     """
     import pandas as pd
 
@@ -1038,18 +1038,18 @@ def run_arg_matrix(ctx, module):
     os.makedirs(out_dir, exist_ok=True)
     mag_set = set(ctx.get("mags") or [])
 
-    banner("arg_matrix — ARG 计数矩阵汇总 (ARG_summary.csv)")
+    banner("arg_matrix — ARG count-matrix summary (ARG_summary.csv)")
     matrices = {}
     for g, root in _arg_jobs(ctx):
         path = os.path.join(root, "05a_card_visualization", "ARG_summary.csv")
         if not os.path.exists(path):
-            fail(f"{g}: 缺 {path}")
+            fail(f"{g}: missing {path}")
             continue
         df = pd.read_csv(path, index_col=0)
         df.index = [strip_num_prefix(i) for i in df.index]
         df = df[~df.index.duplicated(keep="first")]
         matrices[g] = df
-        ok(f"{g}: {df.shape[0]} 基因组 × {df.shape[1]} 种 ARG, 总拷贝 {int(df.values.sum())}")
+        ok(f"{g}: {df.shape[0]} genomes × {df.shape[1]} ARG types, total copies {int(df.values.sum())}")
     if not matrices:
         return False
 
@@ -1065,7 +1065,7 @@ def run_arg_matrix(ctx, module):
     sum_df = pd.DataFrame(rows).sort_values(
         ["Genus", "Group", "ARG_Copy_Number"], ascending=[True, True, False])
     sum_df.to_csv(os.path.join(out_dir, "ARG_per_genome_summary.csv"), index=False)
-    ok(f"ARG_per_genome_summary.csv ({len(sum_df)} 行)")
+    ok(f"ARG_per_genome_summary.csv ({len(sum_df)} rows)")
 
     if len(matrices) > 1:
         all_mat = pd.concat(matrices.values(), axis=0).fillna(0)
@@ -1075,16 +1075,16 @@ def run_arg_matrix(ctx, module):
         all_mat = all_mat.sort_values("_grp").drop(columns="_grp")
         all_mat.index.name = "Genome"
         all_mat.to_csv(os.path.join(out_dir, "ARG_combined_matrix.csv"))
-        ok(f"ARG_combined_matrix.csv ({all_mat.shape[0]} 基因组 × {all_mat.shape[1]} ARG, "
-           f"{len(matrices)} 属合并)")
+        ok(f"ARG_combined_matrix.csv ({all_mat.shape[0]} genomes × {all_mat.shape[1]} ARGs, "
+           f"{len(matrices)} genera merged)")
     return True
 
 
 def run_arg_mechanism(ctx, module):
-    """RGI 原始输出解析: ARG 长表 + 耐药机制/药物类别矩阵 (移植 extract_rgi_mechanism.py)。
+    """Parse raw RGI output: ARG long table + resistance-mechanism/drug-class matrices (port of extract_rgi_mechanism.py).
 
-    输入 05_rgi/<基因组>/<基因组>.txt (genome_wf Step 5 产物, 取 Perfect/Strict)。
-    输出: ARG_detail_long.csv; seagrass MAG 的机制/药物类别矩阵; 全局机制对比。
+    Input 05_rgi/<genome>/<genome>.txt (genome_wf Step 5 output, Perfect/Strict taken).
+    Outputs: ARG_detail_long.csv; mechanism/drug-class matrices for seagrass MAGs; global mechanism comparison.
     """
     import glob as _glob
     import pandas as pd
@@ -1093,7 +1093,7 @@ def run_arg_mechanism(ctx, module):
     os.makedirs(out_dir, exist_ok=True)
     mag_set = set(ctx.get("mags") or [])
 
-    banner("arg_mechanism — RGI 原始输出解析 (Perfect/Strict)")
+    banner("arg_mechanism — raw RGI output parsing (Perfect/Strict)")
     records = []
     for g, root in _arg_jobs(ctx):
         rgi_root = os.path.join(root, "05_rgi")
@@ -1106,7 +1106,7 @@ def run_arg_mechanism(ctx, module):
             except Exception:
                 continue
             if "Best_Hit_ARO" not in df.columns:
-                continue                       # 非 RGI 输出
+                continue                       # not RGI output
             n_ok += 1
             if "Cut_Off" in df.columns:
                 df = df[df["Cut_Off"].isin(["Perfect", "Strict"])]
@@ -1123,35 +1123,35 @@ def run_arg_mechanism(ctx, module):
                     "Cut_Off": row.get("Cut_Off", ""),
                 })
         if n_ok == 0:
-            info(f"{g}: 05_rgi 下未找到有效 RGI 输出 txt")
+            info(f"{g}: no valid RGI output txt found under 05_rgi")
         else:
-            ok(f"{g}: {n_ok} 个基因组的 RGI 输出已解析")
+            ok(f"{g}: RGI outputs of {n_ok} genomes parsed")
     if not records:
-        fail("未解析到任何记录 (检查 05_rgi/<基因组>/<基因组>.txt 是否存在)")
+        fail("No records parsed (check whether 05_rgi/<genome>/<genome>.txt exists)")
         return False
 
     long_df = pd.DataFrame(records)
     long_df.to_csv(os.path.join(out_dir, "ARG_detail_long.csv"), index=False)
-    ok(f"ARG_detail_long.csv ({len(long_df)} 条)")
+    ok(f"ARG_detail_long.csv ({len(long_df)} records)")
 
-    # 校准/外群物种提示 (ARG 高拷贝可疑来源)
+    # Calibration/outgroup species hint (suspected source of high ARG copy counts)
     counts = long_df.groupby("Genome").size().sort_values(ascending=False)
     suspects = [gn for gn in counts.index
                 if any(t.lower() in str(gn).lower() for t in KNOWN_CALIBRATION_TAXA)]
     if suspects:
-        info("以下疑似定年校准/外群物种, 论文比较时建议排除或单独说明: "
-             + ", ".join(f"{s}({int(counts[s])}条)" for s in suspects))
+        info("The following are suspected dating-calibration/outgroup species; consider excluding them or noting them separately in the paper: "
+             + ", ".join(f"{s}({int(counts[s])} records)" for s in suspects))
 
     mag_long = long_df[long_df["Is_Seagrass_MAG"]]
     if mag_long.empty:
-        info("未找到 seagrass MAG 记录 (可用 --mags 指定)")
+        info("No seagrass MAG records found (specify with --mags)")
     else:
         mech = mag_long.groupby(["Genome", "Mechanism"]).size().unstack(fill_value=0)
         mech.to_csv(os.path.join(out_dir, "ARG_seagrass_mechanism_matrix.csv"))
         drug = mag_long.groupby(["Genome", "Drug_Class"]).size().unstack(fill_value=0)
         drug.to_csv(os.path.join(out_dir, "ARG_seagrass_drugclass_matrix.csv"))
         ok(f"ARG_seagrass_mechanism_matrix.csv / ARG_seagrass_drugclass_matrix.csv "
-           f"({mag_long['Genome'].nunique()} 个 MAG)")
+           f"({mag_long['Genome'].nunique()} MAGs)")
 
     excl = long_df[~long_df["Genome"].isin(suspects)]
     comp = excl.groupby(["Is_Seagrass_MAG", "Mechanism"]).size().unstack(fill_value=0)
@@ -1159,25 +1159,25 @@ def run_arg_mechanism(ctx, module):
                   if len(comp) <= 2 else comp.index)
     comp.to_csv(os.path.join(out_dir, "ARG_mechanism_comparison.csv"))
     if suspects:
-        info(f"机制对比已排除 {len(suspects)} 个校准/外群物种")
-    ok(f"ARG_mechanism_comparison.csv ({comp.shape[0]} 组 × {comp.shape[1]} 机制)")
+        info(f"Mechanism comparison excluded {len(suspects)} calibration/outgroup species")
+    ok(f"ARG_mechanism_comparison.csv ({comp.shape[0]} groups × {comp.shape[1]} mechanisms)")
     return True
 
 
 # ======================================================================
-# 主程序
+# Main program
 # ======================================================================
 def find_metadata(results_dir):
-    """按固定顺序自动发现 metadata 表：results 目录及其上溯两级祖先目录。
+    """Auto-discover the metadata table in a fixed order: the results directory and up to two ancestor levels.
 
-    对应流水线典型布局 <项目根>/<属>/<属>_round2_results，metadata.tsv 通常
-    在属目录或项目根。候选文件名依次为 metadata.tsv / metadata.csv /
-    main_metadata.csv / sample_metadata.tsv；只认这些固定文件名，不做内容
-    猜测。找不到返回空串，依赖 metadata 的模块按各自逻辑降级或跳过。
-    显式 --meta 参数始终优先于自动发现。
+    Corresponds to the typical pipeline layout <project root>/<genus>/<genus>_round2_results; metadata.tsv usually
+    lives in the genus directory or the project root. Candidate file names are, in order, metadata.tsv / metadata.csv /
+    main_metadata.csv / sample_metadata.tsv; only these fixed names are recognized, no content guessing. Returns an empty
+    string when not found; modules depending on metadata degrade or skip per their own logic.
+    An explicit --meta argument always takes precedence over auto-discovery.
     """
     d = os.path.abspath(results_dir)
-    for _ in range(3):                       # results 本身 + 上溯两级
+    for _ in range(3):                       # results itself + two ancestor levels
         for c in ("metadata.tsv", "metadata.csv", "main_metadata.csv", "sample_metadata.tsv"):
             p = os.path.join(d, c)
             if os.path.exists(p):
@@ -1190,10 +1190,10 @@ def find_metadata(results_dir):
 
 
 def derive_mags_from_meta(meta_path):
-    """从 metadata 的 Group 列自动推导 MAG 集合（Group 值含 "MAG" 的行）。
+    """Auto-derive the MAG set from the metadata Group column (rows whose Group value contains "MAG").
 
-    返回该行在 Abbreviation 类 ID 列中的取值列表；metadata 缺失、缺列或
-    读取失败时返回空列表，不抛异常。显式 --mags 参数始终优先于自动推导。
+    Returns the values of that row in an Abbreviation-like ID column; returns an empty list without raising
+    when metadata is missing, the column is absent, or reading fails. An explicit --mags argument always takes precedence.
     """
     if not meta_path:
         return []
@@ -1239,55 +1239,55 @@ RUNNER_FUNCS = {
 
 def main():
     parser = argparse.ArgumentParser(
-        description="genome_wf.py 流水线结果下游分析总成脚本 (模块调度器)")
+        description="Master downstream-analysis driver for genome_wf.py pipeline results (module scheduler)")
     parser.add_argument("-r", "--results", required=True,
-                        help="genome_wf.py 的结果输出目录")
+                        help="results output directory of genome_wf.py")
     parser.add_argument("-m", "--module", action="append", default=[],
-                        help="要运行的分析模块 id (可多次指定); 用 --list 查看全部")
+                        help="analysis module id(s) to run (repeatable); use --list to view all")
     parser.add_argument("--all", action="store_true",
-                        help="运行全部当前可运行 (ready 且前置齐备) 的模块")
+                        help="run all currently runnable modules (ready with prerequisites met)")
     parser.add_argument("--list", action="store_true",
-                        help="仅列出模块与可用性，不运行任何分析")
+                        help="only list modules and availability; run no analyses")
     parser.add_argument("--meta", default="",
-                        help="main_metadata.csv 路径 (功能富集类模块需要)")
+                        help="path to main_metadata.csv (required by functional-enrichment modules)")
     parser.add_argument("--name", default="",
-                        help="项目/属名 (paper_tables 与 mcmctree_node_ages 的 Genus 列, 默认取 results 目录名)")
+                        help="project/genus name (Genus column of paper_tables and mcmctree_node_ages; defaults to the results directory name)")
     parser.add_argument("--outgroup", default="",
-                        help="外群 FigLabel 正则 (mcmctree_node_ages 可选, 如 '^Pseudomonas |^Vibrio ')")
+                        help="outgroup FigLabel regex (optional for mcmctree_node_ages, e.g. '^Pseudomonas |^Vibrio ')")
     parser.add_argument("--mags", default="",
-                        help="逗号分隔的 MAG 名称列表 (paper_tables 的 Is_seagrass_MAG 标记用)")
+                        help="comma-separated MAG name list (for paper_tables Is_seagrass_MAG flagging)")
     parser.add_argument("--pairs", default="",
-                        help="多属模式: '属名=results路径,属名=results路径,...' "
-                             "(arg_matrix/arg_mechanism 合并多属时使用)")
+                        help="multi-genus mode: 'genus=results_path,genus=results_path,...' "
+                             "(used when arg_matrix/arg_mechanism merge multiple genera)")
     parser.add_argument("-t", "--threads", type=int, default=4)
     parser.add_argument("-s", "--scripts-dir", default=SCRIPT_DIR,
-                        help="被桥接脚本所在目录 (默认: 本脚本所在目录)")
+                        help="directory containing the bridged scripts (default: this script's directory)")
     args = parser.parse_args()
 
     results_dir = os.path.abspath(args.results)
     if not os.path.isdir(results_dir):
-        fail(f"结果目录不存在: {results_dir}")
+        fail(f"Results directory does not exist: {results_dir}")
         sys.exit(1)
 
-    # ---- metadata 与 MAG 自动发现（显式参数始终优先，找不到则降级） ----
+    # ---- metadata and MAG auto-discovery (explicit arguments always take precedence; degrade when not found) ----
     if args.meta:
         meta = os.path.abspath(args.meta)
-        info(f"metadata (由 --meta 指定): {meta}")
+        info(f"metadata (specified via --meta): {meta}")
     else:
         meta = find_metadata(results_dir)
         if meta:
-            info(f"metadata (自动发现): {meta}  [如需指定其他文件用 --meta 覆盖]")
+            info(f"metadata (auto-discovered): {meta}  [use --meta to override with another file]")
         else:
-            info("未自动发现 metadata，依赖它的模块将降级/跳过 [可用 --meta 指定]")
+            info("metadata not auto-discovered; modules depending on it will degrade/skip [specify with --meta]")
     if args.mags:
         mags = [s.strip() for s in args.mags.split(",") if s.strip()]
-        info(f"MAG 集合 (由 --mags 指定): {len(mags)} 个")
+        info(f"MAG set (specified via --mags): {len(mags)} entries")
     else:
         mags = derive_mags_from_meta(meta)
-        info(f"MAG 集合 (由 metadata Group 列自动推导): {len(mags)} 个"
-             + ("" if mags else "  [无 metadata 或无 MAG 行时为空, 可用 --mags 指定]"))
+        info(f"MAG set (auto-derived from the metadata Group column): {len(mags)} entries"
+             + ("" if mags else "  [empty when metadata or MAG rows are absent; specify with --mags]"))
 
-    # ---- --pairs 多属模式解析 ("属名=路径,..."，路径中的逗号不支持) ----
+    # ---- --pairs multi-genus mode parsing ("genus=path,..." with commas in paths unsupported) ----
     pairs = {}
     if args.pairs:
         for item in args.pairs.split(","):
@@ -1297,7 +1297,7 @@ def main():
                 if os.path.isdir(p.strip()):
                     pairs[g.strip()] = os.path.abspath(p.strip())
                 else:
-                    fail(f"--pairs 项目录不存在, 已忽略: {item}")
+                    fail(f"--pairs item directory does not exist, ignored: {item}")
 
     ctx = {
         "results": results_dir,
@@ -1310,56 +1310,56 @@ def main():
         "pairs": pairs,
     }
 
-    banner("analysis_wf — 下游分析总成")
-    info(f"结果目录: {results_dir}")
-    info(f"脚本目录: {ctx['scripts_dir']}")
+    banner("analysis_wf — downstream analysis master")
+    info(f"Results directory: {results_dir}")
+    info(f"Scripts directory: {ctx['scripts_dir']}")
 
-    # ---- --list 模式 ----
+    # ---- --list mode ----
     if args.list:
         run_inventory(ctx, MODULES[0])
         return
 
-    # ---- 选定要运行的模块 ----
+    # ---- Select modules to run ----
     if args.all:
         to_run = [m for m in MODULES if m["status"] == "ready"]
     elif args.module:
         id_map = {m["id"]: m for m in MODULES}
         unknown = [mid for mid in args.module if mid not in id_map]
         if unknown:
-            fail(f"未知模块: {', '.join(unknown)}")
-            info(f"可用模块: {', '.join(m['id'] for m in MODULES)}")
+            fail(f"Unknown modules: {', '.join(unknown)}")
+            info(f"Available modules: {', '.join(m['id'] for m in MODULES)}")
             sys.exit(1)
         to_run = [id_map[mid] for mid in args.module]
     else:
         parser.print_usage()
-        info("未指定模块。用 --list 查看全部模块及可用性，或 --all 运行全部可运行模块。")
+        info("No modules specified. Use --list to view all modules and availability, or --all to run all runnable modules.")
         return
 
-    # ---- 逐模块执行 ----
+    # ---- Execute module by module ----
     n_ok = n_skip = n_fail = 0
     for m in to_run:
         avail, missing = check_required(results_dir, m)
         if not avail:
-            skip(f"[{m['id']}] 缺前置输入 ({', '.join(missing)})，跳过")
+            skip(f"[{m['id']}] missing prerequisites ({', '.join(missing)}), skipping")
             n_skip += 1
             continue
         if not module_meta_ok(ctx, m):
-            skip(f"[{m['id']}] 需要 --meta 提供的 main_metadata.csv，跳过")
+            skip(f"[{m['id']}] requires main_metadata.csv provided via --meta, skipping")
             n_skip += 1
             continue
         runner = RUNNER_FUNCS.get(m.get("runner"))
         if runner is None:
-            fail(f"[{m['id']}] 模块未实现运行器")
+            fail(f"[{m['id']}] module has no implemented runner")
             n_fail += 1
             continue
-        banner(f"模块 {m['id']} — {m['name']}")
+        banner(f"Module {m['id']} — {m['name']}")
         if runner(ctx, m):
             n_ok += 1
         else:
             n_fail += 1
 
-    banner("analysis_wf 运行完毕")
-    print(f"  ✔ 成功 {n_ok}   ⊘ 跳过 {n_skip}   ✖ 失败 {n_fail}")
+    banner("analysis_wf finished")
+    print(f"  ✔ success {n_ok}   ⊘ skipped {n_skip}   ✖ failed {n_fail}")
 
 
 if __name__ == "__main__":

@@ -1,14 +1,14 @@
 #!/usr/bin/env python
-"""server.py — genome-wf 在线任务平台后端（单机版，可平移上云）
+"""server.py — genome-wf online task platform backend (single-machine edition, cloud-portable)
 
-职责：
-  1. 用户注册/登录（邮箱 + PBKDF2 密码，HMAC 签名 token）
-  2. 任务队列：创建任务、上传基因组、领取（原子）、日志追加、结果回传
-  3. Worker 认证（共享 token，见 data/worker_token.txt）
-  4. 托管 static/ 前端
+Responsibilities:
+  1. User registration/login (email + PBKDF2 password, HMAC-signed token)
+  2. Task queue: create tasks, upload genomes, claim (atomic), append logs, upload results
+  3. Worker authentication (shared token, see data/worker_token.txt)
+  4. Serve the static/ front end
 
-运行:  python server.py [--port 8800] [--host 0.0.0.0]
-数据:  data/app.db (SQLite) + data/tasks/<task_id>/ (输入/日志/结果)
+Run:   python server.py [--port 8800] [--host 0.0.0.0]
+Data:  data/app.db (SQLite) + data/tasks/<task_id>/ (inputs/logs/results)
 """
 import argparse
 import base64
@@ -39,9 +39,9 @@ DB_PATH = DATA_DIR / "app.db"
 SECRET_PATH = DATA_DIR / "secret_key.txt"
 WORKER_TOKEN_PATH = DATA_DIR / "worker_token.txt"
 
-TOKEN_TTL = 7 * 24 * 3600          # 登录态 7 天
-HEARTBEAT_TIMEOUT = 30 * 60        # worker 失联判定
-MAX_FILE_BYTES = 200 * 1024 * 1024  # 单文件 200MB
+TOKEN_TTL = 7 * 24 * 3600          # login session lasts 7 days
+HEARTBEAT_TIMEOUT = 30 * 60        # worker lost-contact threshold
+MAX_FILE_BYTES = 200 * 1024 * 1024  # 200MB per file
 MAX_FILES = 100
 GENOME_EXTS = {".fa", ".fna", ".fasta", ".faa", ".fas"}
 LOG_TAIL_BYTES = 512 * 1024
@@ -49,7 +49,7 @@ LOG_TAIL_BYTES = 512 * 1024
 app = FastAPI(title="genome-wf platform")
 
 
-# ---------------------------------------------------------------- 基础设施
+# ---------------------------------------------------------------- infrastructure
 def utcnow() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -63,7 +63,7 @@ def db() -> sqlite3.Connection:
 
 @contextmanager
 def tx():
-    """原子事务（任务领取等需要互斥的操作）"""
+    """Atomic transaction (for mutually exclusive operations such as task claiming)"""
     conn = db()
     try:
         conn.execute("BEGIN IMMEDIATE")
@@ -136,7 +136,7 @@ def init_db() -> None:
         )
 
 
-# ---------------------------------------------------------------- 密码与 token
+# ---------------------------------------------------------------- password & token
 def hash_password(password: str, salt: str) -> str:
     return hashlib.pbkdf2_hmac(
         "sha256", password.encode(), salt.encode(), 200_000
@@ -172,16 +172,16 @@ def parse_token(token: str) -> dict | None:
 
 def current_user(authorization: str = Header(default="")) -> dict:
     if not authorization.startswith("Bearer "):
-        raise HTTPException(401, "未登录")
+        raise HTTPException(401, "not logged in")
     data = parse_token(authorization[7:])
     if not data:
-        raise HTTPException(401, "登录已过期，请重新登录")
+        raise HTTPException(401, "session expired, please log in again")
     return {"uid": data["uid"], "email": data["email"]}
 
 
 def require_worker(x_worker_token: str = Header(default="")) -> None:
     if not x_worker_token or x_worker_token != _load_or_create_worker_token():
-        raise HTTPException(401, "worker token 无效")
+        raise HTTPException(401, "invalid worker token")
 
 
 def task_dir(task_id: str) -> Path:
@@ -196,18 +196,18 @@ def get_task_checked(task_id: str, user: dict) -> sqlite3.Row:
             "SELECT * FROM tasks WHERE id=? AND user_id=?", (task_id, user["uid"])
         ).fetchone()
     if not row:
-        raise HTTPException(404, "任务不存在")
+        raise HTTPException(404, "task not found")
     return row
 
 
-# ---------------------------------------------------------------- 用户接口
+# ---------------------------------------------------------------- user endpoints
 @app.post("/api/auth/register")
 def register(email: str = Form(...), password: str = Form(...)):
     email = email.strip().lower()
     if "@" not in email or len(email) > 254:
-        raise HTTPException(400, "邮箱格式不正确")
+        raise HTTPException(400, "invalid email format")
     if len(password) < 8:
-        raise HTTPException(400, "密码至少 8 位")
+        raise HTTPException(400, "password must be at least 8 characters")
     salt = secrets.token_hex(16)
     pw_hash = hash_password(password, salt)
     try:
@@ -217,7 +217,7 @@ def register(email: str = Form(...), password: str = Form(...)):
                 (email, pw_hash, salt, utcnow()),
             )
     except sqlite3.IntegrityError:
-        raise HTTPException(409, "该邮箱已注册")
+        raise HTTPException(409, "This email is already registered")
     with db() as conn:
         row = conn.execute("SELECT id FROM users WHERE email=?", (email,)).fetchone()
     return {"token": make_token(row["id"], email), "email": email}
@@ -229,7 +229,7 @@ def login(email: str = Form(...), password: str = Form(...)):
     with db() as conn:
         row = conn.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
     if not row or hash_password(password, row["salt"]) != row["pw_hash"]:
-        raise HTTPException(401, "邮箱或密码错误")
+        raise HTTPException(401, "invalid email or password")
     return {"token": make_token(row["id"], email), "email": email}
 
 
@@ -238,7 +238,7 @@ def me(user: dict = Depends(current_user)):
     return {"uid": user["uid"], "email": user["email"]}
 
 
-# ---------------------------------------------------------------- 任务接口（用户）
+# ---------------------------------------------------------------- task endpoints (user)
 @app.post("/api/tasks")
 def create_task(
     name: str = Form(...),
@@ -255,17 +255,17 @@ def create_task(
     genomes: list[UploadFile] = File(...),
     user: dict = Depends(current_user),
 ):
-    name = name.strip()[:100] or "未命名任务"
+    name = name.strip()[:100] or "Untitled task"
     if not 1 <= threads <= 128:
-        raise HTTPException(400, "线程数须在 1-128 之间")
+        raise HTTPException(400, "threads must be between 1 and 128")
     if not 0 <= stop_at <= 11:
-        raise HTTPException(400, "stop_at 须在 0-11 之间")
-    # 单步模式：与 genome_wf.py --only 支持的步骤保持一致
+        raise HTTPException(400, "stop_at must be between 0 and 11")
+    # single-step mode: keep in sync with the steps supported by genome_wf.py --only
     ONLY_STEPS = {1, 2, 3, 4, 5, 6, 7, 8, 12, 41, 42, 43, 44, 55, 65, 91, 92, 93}
     if only_step and only_step not in ONLY_STEPS:
-        raise HTTPException(400, f"不支持的单步编号 {only_step}，可选: {sorted(ONLY_STEPS)}")
+        raise HTTPException(400, f"unsupported single-step number {only_step}; choices: {sorted(ONLY_STEPS)}")
     if len(genomes) > MAX_FILES:
-        raise HTTPException(400, f"基因组文件最多 {MAX_FILES} 个")
+        raise HTTPException(400, f"at most {MAX_FILES} genome files")
 
     task_id = uuid.uuid4().hex[:12]
     tdir = task_dir(task_id)
@@ -277,7 +277,7 @@ def create_task(
         fname = Path(f.filename or "").name
         ext = Path(fname).suffix.lower()
         if ext not in GENOME_EXTS:
-            raise HTTPException(400, f"不支持的文件类型: {fname}（仅支持 fasta）")
+            raise HTTPException(400, f"unsupported file type: {fname} (fasta only)")
         dest = input_dir / fname
         size = 0
         with dest.open("wb") as out:
@@ -286,11 +286,11 @@ def create_task(
                 if size > MAX_FILE_BYTES:
                     out.close()
                     dest.unlink()
-                    raise HTTPException(400, f"文件超过 {MAX_FILE_BYTES // (1024**2)}MB: {fname}")
+                    raise HTTPException(400, f"file exceeds {MAX_FILE_BYTES // (1024**2)}MB: {fname}")
                 out.write(chunk)
         if size == 0:
             dest.unlink()
-            raise HTTPException(400, f"空文件: {fname}")
+            raise HTTPException(400, f"empty file: {fname}")
         saved += 1
 
     if calibration is not None and calibration.filename:
@@ -300,7 +300,7 @@ def create_task(
             while chunk := calibration.file.read(1024 * 1024):
                 size += len(chunk)
                 if size > 5 * 1024 * 1024:
-                    raise HTTPException(400, "校准文件超过 5MB")
+                    raise HTTPException(400, "calibration file exceeds 5MB")
                 out.write(chunk)
         if not size:
             cal_dest.unlink()
@@ -312,7 +312,7 @@ def create_task(
             while chunk := metadata.file.read(1024 * 1024):
                 size += len(chunk)
                 if size > 5 * 1024 * 1024:
-                    raise HTTPException(400, "metadata 文件超过 5MB")
+                    raise HTTPException(400, "metadata file exceeds 5MB")
                 out.write(chunk)
         if not size:
             meta_dest.unlink()
@@ -382,7 +382,7 @@ def download_results(task_id: str, user: dict = Depends(current_user)):
     get_task_checked(task_id, user)
     zip_path = task_dir(task_id) / "results.zip"
     if not zip_path.exists():
-        raise HTTPException(404, "结果尚未生成")
+        raise HTTPException(404, "results not generated yet")
     return FileResponse(zip_path, filename=f"genome_wf_{task_id}.zip")
 
 
@@ -390,17 +390,17 @@ def download_results(task_id: str, user: dict = Depends(current_user)):
 def delete_task(task_id: str, user: dict = Depends(current_user)):
     row = get_task_checked(task_id, user)
     if row["status"] == "running":
-        raise HTTPException(400, "任务运行中，无法删除")
+        raise HTTPException(400, "task is running; cannot delete")
     with db() as conn:
         conn.execute("DELETE FROM tasks WHERE id=?", (task_id,))
     shutil.rmtree(task_dir(task_id), ignore_errors=True)
     return {"ok": True}
 
 
-# ---------------------------------------------------------------- Worker 接口
+# ---------------------------------------------------------------- worker endpoints
 @app.post("/api/worker/claim", status_code=200)
 def worker_claim(worker: None = Depends(require_worker), worker_id: str = Form("anon")):
-    """原子领取一个 pending 任务；无任务返回 204"""
+    """Atomically claim one pending task; returns 204 when no task is available"""
     with tx() as conn:
         row = conn.execute(
             "SELECT id, params FROM tasks WHERE status='pending' "
@@ -431,7 +431,7 @@ def worker_log(
     worker: None = Depends(require_worker),
 ):
     if not _worker_task_exists(task_id):
-        raise HTTPException(404, "任务不存在")
+        raise HTTPException(404, "task not found")
     log_file = task_dir(task_id) / "run.log"
     with log_file.open("a", encoding="utf-8") as f:
         for line in lines:
@@ -450,9 +450,9 @@ def worker_finish(
     worker: None = Depends(require_worker),
 ):
     if status not in ("succeeded", "failed"):
-        raise HTTPException(400, "status 须为 succeeded/failed")
+        raise HTTPException(400, "status must be succeeded/failed")
     if not _worker_task_exists(task_id):
-        raise HTTPException(404, "任务不存在")
+        raise HTTPException(404, "task not found")
     if results is not None and status == "succeeded":
         dest = task_dir(task_id) / "results.zip"
         with dest.open("wb") as out:
@@ -473,28 +473,28 @@ def download_input(
     x_worker_token: str = Header(default=""),
     authorization: str = Header(default=""),
 ):
-    """下载输入文件：worker token 或任务所有者均可"""
+    """Download an input file: worker token or task owner, both allowed"""
     is_worker = x_worker_token and x_worker_token == _load_or_create_worker_token()
     if is_worker:
         if not _worker_task_exists(task_id):
-            raise HTTPException(404, "任务不存在")
+            raise HTTPException(404, "task not found")
     else:
         if not authorization.startswith("Bearer "):
-            raise HTTPException(401, "未授权")
+            raise HTTPException(401, "unauthorized")
         data = parse_token(authorization[7:])
         if not data:
-            raise HTTPException(401, "登录已过期")
+            raise HTTPException(401, "session expired")
         get_task_checked(task_id, {"uid": data["uid"]})
     safe = Path(filename).name
     path = task_dir(task_id) / "input" / safe
     if not path.exists():
-        raise HTTPException(404, "文件不存在")
+        raise HTTPException(404, "file not found")
     return FileResponse(path, filename=safe)
 
 
-# ---------------------------------------------------------------- 看护线程
+# ---------------------------------------------------------------- watchdog thread
 def sweeper():
-    """将 worker 失联的 running 任务标记为 failed"""
+    """Mark running tasks whose worker has lost contact as failed"""
     while True:
         time.sleep(120)
         try:
@@ -508,7 +508,7 @@ def sweeper():
                 ).fetchall()
                 for r in stale:
                     conn.execute(
-                        "UPDATE tasks SET status='failed', error='worker 失联超时', "
+                        "UPDATE tasks SET status='failed', error='worker heartbeat timeout', "
                         "finished_at=? WHERE id=?",
                         (utcnow(), r["id"]),
                     )
@@ -522,7 +522,7 @@ def on_startup():
     threading.Thread(target=sweeper, daemon=True).start()
 
 
-# ---------------------------------------------------------------- 静态前端
+# ---------------------------------------------------------------- static front end
 @app.get("/healthz")
 def healthz():
     return {"ok": True}
@@ -540,5 +540,5 @@ if __name__ == "__main__":
     args = parser.parse_args()
     init_db()
     print(f"worker token: {_load_or_create_worker_token()}")
-    print(f"  (也保存在 {WORKER_TOKEN_PATH})")
+    print(f"  (also saved at {WORKER_TOKEN_PATH})")
     uvicorn.run(app, host=args.host, port=args.port)

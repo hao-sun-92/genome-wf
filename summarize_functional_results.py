@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-summarize_functional_results.py -- functional_analysis.py (v3.6) 输出整合与独立复核
-v3.5 (bin→MAG 术语统一版)
+summarize_functional_results.py -- Integration and independent recheck of functional_analysis.py (v3.6) outputs
+v3.5 (bin→MAG terminology unification version)
 
-0) 一致性校验: 单元数 (MAG/种/侧), 6 个海草种的 MAG 构成, 种跨侧检查,
-   单 MAG 种恒等性
-1) 种级主检验: 合并 5 个 *_species_level.csv; 用 0/1 矩阵独立重算 Fisher+BH
-   交叉验证
-2) 种级丰富度/ARG load: 重算种级聚合 (OR/均值) 后 MWU
-3) MAG 级敏感性: 显著数, Top 特征, Photobacterium>90% 属组成标记
-4) 属内 (Photobacterium) 种级结果: genus_comparison.csv + 属内 Fisher
-5) QC: 注释率 MWU 复算, contig-edge 占比, 碎片化
+0) Consistency checks: unit counts (MAG/species/side), MAG composition of the 6 seagrass species,
+   cross-side species check, single-MAG species identity
+1) Species-level main tests: merge the 5 *_species_level.csv; independently recompute Fisher+BH
+   from the 0/1 matrix for cross-validation
+2) Species-level richness/ARG load: recompute species-level aggregation (OR/mean) then MWU
+3) MAG-level sensitivity: significant counts, top features, Photobacterium>90% genus-composition markers
+4) Within-genus (Photobacterium) species-level results: genus_comparison.csv + within-genus Fisher
+5) QC: annotation-rate MWU recheck, contig-edge fraction, fragmentation
 
-输出 -> results/analysis_and_plot/functional_summary/
+Output -> results/analysis_and_plot/functional_summary/
 
-用法: python summarize_functional_results.py [--base results]
+Usage: python summarize_functional_results.py [--base results]
 """
 import os, re, argparse
 import numpy as np
@@ -27,16 +27,16 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--base", default="results")
 ap.add_argument("--topn", type=int, default=15)
 ap.add_argument("--fdir", default=None,
-                help="functional_analysis.py 输出目录 (默认 <base>/analysis_and_plot/functional)")
+                help="output directory of functional_analysis.py (default <base>/analysis_and_plot/functional)")
 ap.add_argument("--out", default=None,
-                help="汇总输出目录 (默认 <base>/analysis_and_plot/functional_summary)")
+                help="summary output directory (default <base>/analysis_and_plot/functional_summary)")
 args = ap.parse_args()
 
 BASE = args.base
 FDIR = args.fdir or os.path.join(BASE, "analysis_and_plot", "functional")
 OUT = args.out or os.path.join(BASE, "analysis_and_plot", "functional_summary")
 os.makedirs(OUT, exist_ok=True)
-R = []  # 报告行缓存
+R = []  # report line buffer
 
 def log(s=""):
     print(s); R.append(str(s))
@@ -52,32 +52,32 @@ def mwu(x, y):
     u, p = mannwhitneyu(x.dropna(), y.dropna(), alternative="two-sided")
     return p
 
-# ============ 0. metadata 与单元数校验 ============
-log("=" * 70); log("0. 一致性校验"); log("=" * 70)
+# ============ 0. metadata and unit-count checks ============
+log("=" * 70); log("0. Consistency checks"); log("=" * 70)
 meta = safe(os.path.join(BASE, "main_metadata.csv"))
-assert meta is not None, "找不到 main_metadata.csv"
+assert meta is not None, "main_metadata.csv not found"
 n_all = len(meta)
 n_sg = (meta.group == "seagrass_MAG").sum()
 n_ref_g = (meta.group == "ref").sum()
 n_og_g = (meta.group == "outgroup").sum()
 focal = meta[meta.role == "focal"]
 n_ref_f = (focal.group == "ref").sum()
-log(f"总基因组 {n_all}; group: 海草 {n_sg} / ref {n_ref_g} / outgroup {n_og_g}; "
-    f"focal ref {n_ref_f} (差值 {(n_ref_g - n_ref_f)} = role=outgroup 的 ref 基因组)")
+log(f"Total genomes {n_all}; group: seagrass {n_sg} / ref {n_ref_g} / outgroup {n_og_g}; "
+    f"focal ref {n_ref_f} (difference {(n_ref_g - n_ref_f)} = ref genomes with role=outgroup)")
 sp = focal.groupby("group")["Species_Name"].nunique()
-log(f"focal 种级单元: 海草 {sp.get('seagrass_MAG', 0)} 种 + 参考 {sp.get('ref', 0)} 种 "
-    f"(MAG {len(focal)})")
+log(f"focal species-level units: seagrass {sp.get('seagrass_MAG', 0)} species + reference {sp.get('ref', 0)} species "
+    f"(MAGs {len(focal)})")
 ov = set(focal.loc[focal.group == "seagrass_MAG", "Species_Name"]) & \
      set(focal.loc[focal.group == "ref", "Species_Name"])
-log(f"海草/参考种名交集: {sorted(ov) if ov else '空 ✓ (无跨侧物种)'}")
-log("海草各种 MAG 构成:")
+log(f"Seagrass/reference species-name intersection: {sorted(ov) if ov else 'empty ✓ (no cross-side species)'}")
+log("MAG composition per seagrass species:")
 for s, g in focal[focal.group == "seagrass_MAG"].groupby("Species_Name"):
     log(f"  {s}: {g['genome'].nunique()} MAGs")
 
-# ============ 1. 种级主检验: 合并 + 独立重算交叉验证 ============
+# ============ 1. Species-level main tests: merge + independent recompute cross-validation ============
 log(""); log("=" * 70)
-log("1. 种级主检验 (合并 + 独立重算验证)"); log("=" * 70)
-SP_FILES = {  # 模块 -> (种级结果文件, MAG 级 0/1 矩阵)
+log("1. Species-level main tests (merge + independent recompute verification)"); log("=" * 70)
+SP_FILES = {  # module -> (species-level result file, MAG-level 0/1 matrix)
     "KO": ("eggnog_enrichment_species_level.csv",
            "eggnog_ko_presence_absence.csv", "KO"),
     "CAZy": ("eggnog_enrichment_species_level.csv",
@@ -120,19 +120,19 @@ for mod, (sf, mf, lv) in SP_FILES.items():
     if os.path.exists(os.path.join(FDIR, mf)):
         m0 = pd.read_csv(os.path.join(FDIR, mf), index_col=0)
         mat = sp_pa(m0 > 0).astype(int)
-        # 单 MAG 种恒等性: SA2bin9 / SA4bin29 行应与各自种行完全一致
+        # Single-MAG species identity: SA2bin9 / SA4bin29 rows must match their species rows exactly
         for binid, spn in (("SA2bin9", "s__Photobacterium sp037389125"),
                            ("SA4bin29", "s__Photobacterium zosterae")):
             if binid in m0.index and spn in mat.index:
                 eq = bool((m0.loc[binid] > 0).equals(mat.loc[spn] > 0))
-                log(f"[恒等性] {spn} ({binid}): {'✓ 一致' if eq else '✖ 不一致!'}")
+                log(f"[identity] {spn} ({binid}): {'✓ consistent' if eq else '✖ inconsistent!'}")
     if saved is not None:
         sub = saved[saved.level == lv].copy() if "level" in saved.columns \
               else saved.copy()
         sub.insert(0, "module", mod)
         master.append(sub)
         nsig = int((sub.p_adj < 0.05).sum())
-        log(f"[{mod}] 种级: 测试 {len(sub)}, FDR<0.05 {nsig} 个"
+        log(f"[{mod}] species-level: tests {len(sub)}, FDR<0.05 {nsig}"
             + (f"; top: {sub.iloc[0]['feature']} (p={sub.iloc[0]['p']:.2e})"
                if len(sub) else ""))
         if mat is not None and lv in ("KO", "CAZy", "COG", "family", "drug_class"):
@@ -142,13 +142,13 @@ for mod, (sf, mf, lv) in SP_FILES.items():
             sig_mis = int(((mg.p_adj_saved < .05) != (mg.p_adj_recomp < .05)).sum())
             verify.append({"module": mod, "n_cmp": len(mg),
                            "max_dp_adj": round(dmax, 6), "sig_mismatch": sig_mis})
-            log(f"  独立重算: 对比 {len(mg)} 项, max|Δp_adj|={dmax:.2e}, "
-                f"显著性判定不一致 {sig_mis} 项 "
-                f"{'✓ 复核通过' if sig_mis == 0 and dmax < 1e-6 else '⚠ 需检查'}")
+            log(f"  Independent recompute: compared {len(mg)} items, max|Δp_adj|={dmax:.2e}, "
+                f"significance disagreements {sig_mis} items "
+                f"{'✓ recheck passed' if sig_mis == 0 and dmax < 1e-6 else '⚠ needs inspection'}")
 BGC = safe(os.path.join(FDIR, "type_enrichment_all.csv"))
 if BGC is not None:
     BGC.insert(0, "module", "BGC_type"); master.append(BGC)
-    log(f"[BGC_type] 种级: 测试 {len(BGC)}, FDR<0.05 {int((BGC.p_adj<0.05).sum())} 个")
+    log(f"[BGC_type] species-level: tests {len(BGC)}, FDR<0.05 {int((BGC.p_adj<0.05).sum())}")
 BGCf = safe(os.path.join(FDIR, "type_enrichment_filtered_species.csv"))
 if BGCf is not None:
     BGCf.insert(0, "module", "BGC_type_filtered"); master.append(BGCf)
@@ -158,9 +158,9 @@ if verify:
     pd.DataFrame(verify).to_csv(os.path.join(OUT, "02_species_level_recheck.csv"),
                                 index=False)
 
-# ============ 2. 种级丰富度 / ARG load (重算 MWU) ============
+# ============ 2. Species-level richness / ARG load (recompute MWU) ============
 log(""); log("=" * 70)
-log("2. 种级丰富度 / ARG load (独立重算 MWU)"); log("=" * 70)
+log("2. Species-level richness / ARG load (independent MWU recompute)"); log("=" * 70)
 rich_rows = []
 for mod, (sf, mf, lv) in SP_FILES.items():
     if not os.path.exists(os.path.join(FDIR, mf)):
@@ -173,8 +173,8 @@ for mod, (sf, mf, lv) in SP_FILES.items():
     med_r = r.loc[r.group == "ref", "rich"].median()
     rich_rows.append({"metric": f"n_{mod}_features", "median_sg": med_s,
                       "median_ref": med_r, "MWU_p": round(p, 4)})
-    log(f"[{mod}] 种级丰富度: sg 中位 {med_s} vs ref {med_r}, MWU p={p:.4g}")
-# ARG load (种级均值)
+    log(f"[{mod}] species-level richness: sg median {med_s} vs ref {med_r}, MWU p={p:.4g}")
+# ARG load (species-level mean)
 amr = safe(os.path.join(FDIR, "rgi_amr_per_genome.csv"))
 if amr is not None:
     k = focal.set_index("genome")["Species_Name"]
@@ -187,14 +187,14 @@ if amr is not None:
                       "median_sg": round(s.loc[s.group=='seagrass_MAG','n_ps'].median(), 2),
                       "median_ref": round(s.loc[s.group=='ref','n_ps'].median(), 2),
                       "MWU_p": round(p, 4)})
-    log(f"[ARG load] 种级均值: sg 中位 {s.loc[s.group=='seagrass_MAG','n_ps'].median():.2f} "
+    log(f"[ARG load] species-level mean: sg median {s.loc[s.group=='seagrass_MAG','n_ps'].median():.2f} "
         f"vs ref {s.loc[s.group=='ref','n_ps'].median():.2f}, MWU p={p:.4g}")
 pd.DataFrame(rich_rows).to_csv(os.path.join(OUT, "03_species_richness_load.csv"),
                                index=False)
 
-# ============ 3. MAG 级敏感性 + Photobacterium>90% 标记 ============
-log(""); log("=" * 70); log("3. MAG 级敏感性"); log("=" * 70)
-# level 名映射: 文件内 level 取值与模块名不同
+# ============ 3. MAG-level sensitivity + Photobacterium>90% markers ============
+log(""); log("=" * 70); log("3. MAG-level sensitivity"); log("=" * 70)
+# level name mapping: in-file level values differ from module names
 LEVEL_MAP = {"KO": ["KO"], "CAZy": ["CAZy"], "COG": ["COG"],
              "RGI": ["family", "drug_class"], "BGC": ["BGC_type"]}
 MAG_FILES = {"KO": "eggnog_enrichment_all_mag_level_sens.csv",
@@ -213,13 +213,13 @@ for mod, fn in MAG_FILES.items():
     d = safe(os.path.join(FDIR, fn))
     if d is None or "level" not in d.columns:
         continue
-    sub = d[d.level.isin(LEVEL_MAP[mod])].copy()   # ← 关键修正: 按 level 映射过滤
+    sub = d[d.level.isin(LEVEL_MAP[mod])].copy()   # ← key fix: filter by level mapping
     if sub.empty:
         continue
     nsig = int((sub.p_adj < 0.05).sum())
-    sub.insert(0, "module", mod)                   # ← 补上 module 列
-    mag_all_all.append(sub)                        # ← 收集全量 (04b 用)
-    log(f"[{mod}] MAG 级: 测试 {len(sub)}, FDR<0.05 {nsig} 个")
+    sub.insert(0, "module", mod)                   # ← add the module column
+    mag_all_all.append(sub)                        # ← collect full set (used by 04b)
+    log(f"[{mod}] MAG-level: tests {len(sub)}, FDR<0.05 {nsig}")
     pb90 = set()
     for cfn in ([CONTRIB[mod]] if isinstance(CONTRIB[mod], str) else CONTRIB[mod]):
         c = safe(os.path.join(FDIR, cfn))
@@ -233,24 +233,24 @@ for mod, fn in MAG_FILES.items():
     s["PB_gt90"] = s[fcol].isin(pb90)
     mag_sig_all.append(s)
     if nsig and len(pb90):
-        log(f"  其中 Photobacterium>90% 属组成效应: {len(pb90)} 个")
+        log(f"  Of which Photobacterium>90% genus-composition effects: {len(pb90)}")
 mag_sig = pd.concat(mag_sig_all, ignore_index=True) if mag_sig_all else pd.DataFrame()
 mag_sig.to_csv(os.path.join(OUT, "04_mag_level_top_features.csv"), index=False)
 mag_full = pd.concat(mag_all_all, ignore_index=True) if mag_all_all else pd.DataFrame()
 if "feature" not in mag_full.columns and "family" in mag_full.columns:
     mag_full = mag_full.rename(columns={"family": "feature"})
-mag_full.to_csv(os.path.join(OUT, "04b_mag_level_full.csv"), index=False)  # ← 新增
+mag_full.to_csv(os.path.join(OUT, "04b_mag_level_full.csv"), index=False)  # ← new
 pd.Series(sorted(comp_flags), name="PB_gt90_features").to_csv(
     os.path.join(OUT, "05_composition_effect_features.csv"), index=False)
 
-# ============ 4. 属内 (Photobacterium) 种级结果 ============
-log(""); log("=" * 70); log("4. 属内 (Photobacterium) 种级结果"); log("=" * 70)
+# ============ 4. Within-genus (Photobacterium) species-level results ============
+log(""); log("=" * 70); log("4. Within-genus (Photobacterium) species-level results"); log("=" * 70)
 gc = safe(os.path.join(FDIR, "genus_comparison.csv"))
 if gc is not None:
     pb = gc[gc.genus == "Photobacterium"]
     pb.to_csv(os.path.join(OUT, "06_photobacterium_species_level.csv"), index=False)
     for _, r in pb[pb.scope == "genus_species_level"].iterrows():
-        log(f"  {r.metric}: sg中位 {r.median_sg} vs ref中位 {r.median_ref} "
+        log(f"  {r.metric}: sg median {r.median_sg} vs ref median {r.median_ref} "
             f"(n={r.n_sg} vs {r.n_ref}), p={r.p}, p_adj={r.p_adj}")
 gfiles = ["eggnog_enrichment_genus_species_level.csv",
           "rgi_enrichment_genus_species_level.csv",
@@ -262,7 +262,7 @@ for fn in gfiles:
         continue
     sig = d[d.p_adj < 0.05]
     gf_rows.append({"file": fn, "n_tests": len(d), "n_sig_FDR05": len(sig)})
-    log(f"  {fn}: 测试 {len(d)}, 属内 FDR<0.05 {len(sig)}")
+    log(f"  {fn}: tests {len(d)}, within-genus FDR<0.05 {len(sig)}")
 if gf_rows:
     pd.DataFrame(gf_rows).to_csv(os.path.join(OUT, "07_within_genus_summary.csv"),
                                  index=False)
@@ -286,14 +286,14 @@ if qc is not None:
 foc = meta[meta.role == "focal"].copy()
 foc["edge_frac"] = foc["contig_edge_BGC"] / foc["total_BGC"].clip(lower=1)
 ef = foc.groupby("group")["edge_frac"].mean().round(3)
-log(f"  contig-edge BGC 占比: 海草 {ef.get('seagrass_MAG','NA')} vs "
-    f"参考 {ef.get('ref','NA')}")
+log(f"  contig-edge BGC fraction: seagrass {ef.get('seagrass_MAG','NA')} vs "
+    f"reference {ef.get('ref','NA')}")
 n_frag = (foc[(foc.group == 'ref') & (foc.contigs > 10)]).shape[0]
-log(f"  contigs>10 的参考基因组: {n_frag} 个 (MAGonly 敏感性层的参考集)")
+log(f"  Reference genomes with contigs>10: {n_frag} (reference set of the MAGonly sensitivity layer)")
 if qc_rows:
     pd.DataFrame(qc_rows).to_csv(os.path.join(OUT, "08_qc_summary.csv"), index=False)
 
-# ============ 6. 汇总图 ============
+# ============ 6. Summary plots ============
 try:
     import matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
     mods = ["KO", "CAZy", "COG", "RGI_family", "RGI_drug", "BGC_type"]
@@ -331,12 +331,12 @@ try:
         ax.spines[["top","right"]].set_visible(False)
     plt.tight_layout()
     fig.savefig(os.path.join(OUT, "00_summary_overview.png"), dpi=300)
-    plt.close(fig); log(f"\n[图] 00_summary_overview.png 已保存")
+    plt.close(fig); log(f"\n[plot] 00_summary_overview.png saved")
 except Exception as e:
-    log(f"[图] 绘图跳过: {e}")
+    log(f"[plot] plotting skipped: {e}")
 
-# ============ 报告 ============
+# ============ Report ============
 with open(os.path.join(OUT, "09_narrative_numbers.txt"), "w") as fh:
     fh.write("\n".join(R) + "\n")
-log(f"\n完成 -> {OUT}/ (01 主表, 02 复核, 03 丰富度, 04 MAGtop, 05 组成效应, "
-    f"06 属内BGC, 07 属内汇总, 08 QC, 09 关键数字)")
+log(f"\nDone -> {OUT}/ (01 master table, 02 recheck, 03 richness, 04 MAGtop, 05 composition effects, "
+    f"06 within-genus BGC, 07 within-genus summary, 08 QC, 09 key numbers)")

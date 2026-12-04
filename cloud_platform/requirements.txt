@@ -1,4 +1,4 @@
-# cloud_platform/requirements.txt — 在线任务平台后端依赖
+# cloud_platform/requirements.txt - backend dependencies for the online task platform
 fastapi
 uvicorn
 python-multipart

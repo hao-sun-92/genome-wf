@@ -1,6 +1,6 @@
 #!/usr/bin/env Rscript
-# fig_rho_sensitivity.R — 每属一张：节点年龄在不同 ρ 下的后验均值 ± 95% HPD
-#   + 节点年代汇总表（Ma 单位，含各 ρ 间最大差值）
+# fig_rho_sensitivity.R — One per genus: posterior mean ± 95% HPD of node ages under different ρ
+#   + node-age summary table (Ma units, including maximum difference across ρ)
 suppressMessages({library(ggplot2); library(dplyr)})
 
 base   <- "E:/Linux_wf/1.2026"
@@ -16,10 +16,10 @@ dirs <- c(Photobacterium = "0.Photobacterium/P_round2_results",
 for (g in names(dirs)) {
   f <- Sys.glob(file.path(base, dirs[[g]], "09_mcmctree",
                           "sensitivity", "sensitivity_wide.csv"))[1]
-  if (is.na(f)) { message(g, ": sensitivity_wide.csv 不存在，跳过"); next }
+  if (is.na(f)) { message(g, ": sensitivity_wide.csv does not exist, skipping"); next }
   w <- read.csv(f, check.names = FALSE)
   
-  ## 宽表 → 长表（×100 换算成 Ma）
+  ## Wide table -> long table (×100 converted to Ma)
   long <- do.call(rbind, lapply(rhos, function(r) {
     data.frame(Node = w$Node, rho = r,
                Mean = w[[paste0("Mean_", r)]] * 100,
@@ -28,14 +28,14 @@ for (g in names(dirs)) {
   }))
   long$Node <- factor(long$Node, levels = rev(unique(long$Node)))
   
-  ## ---------- 节点年代汇总表 ----------
+  ## ---------- Node-age summary table ----------
   tab <- long %>%
     select(Node, rho, Mean, Low, Up) %>%
     tidyr::pivot_wider(names_from = rho,
                        values_from = c(Mean, Low, Up),
                        names_glue = "{.value}_rho{rho}") %>%
     mutate(
-      ## 敏感幅度：各 ρ 后验均值的极差 / 中位均值
+      ## Sensitivity magnitude: range of posterior means across ρ / median of the means
       mean_range_Ma   = apply(across(starts_with("Mean_")), 1, max) -
         apply(across(starts_with("Mean_")), 1, min),
       mean_range_pct  = mean_range_Ma / apply(across(starts_with("Mean_")), 1, median),
@@ -45,11 +45,11 @@ for (g in names(dirs)) {
   tab <- tab[order(as.numeric(sub("\\D+", "", tab$Node))), ]
   write.csv(tab, file.path(outdir, paste0("node_age_summary_", g, ".csv")),
             row.names = FALSE)
-  cat(g, ": 节点年代汇总表已输出，",
-      "rho 间均值极差中位数 =",
+  cat(g, ": node-age summary table output, ",
+      "median of the mean range across rho =",
       round(median(tab$mean_range_Ma), 1), "Ma\n")
   
-  ## ---------- 图（点与误差棒统一 dodge）----------
+  ## ---------- Plot (points and error bars share a unified dodge) ----------
   pos <- position_dodge(width = 0.6)
   p <- ggplot(long, aes(Mean, Node, color = rho)) +
     geom_errorbarh(aes(xmin = Low, xmax = Up), height = 0.25,

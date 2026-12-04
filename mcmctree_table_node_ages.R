@@ -1,10 +1,10 @@
 #!/usr/bin/env Rscript
-# extract_node_ages.R — 附表最终版
-# 权威口径（已经诊断验证，与 Table 1 逐字一致）：
-#   · 年龄  = mcmc.txt 各 t_ 列的后验均值
-#   · 95%HPD = mcmc.txt 各 t_ 列的最短区间 HPD（非等尾分位数！）
-#   · FigTree.tre 仅用于：拓扑 + 95%HPD 锚点；其 height= 字段不可信，禁止使用
-#   · 节点→mcmc.txt 列映射：最短区间 HPD 配对（max|ΔHPD| ≤ 0.2 Ma）
+# extract_node_ages.R — Final supplementary-table version
+# Authoritative conventions (already verified by diagnostics, verbatim identical to Table 1):
+#   · Age  = posterior mean of each t_ column in mcmc.txt
+#   · 95%HPD = shortest-interval HPD of each t_ column in mcmc.txt (not equal-tail quantiles!)
+#   · FigTree.tre is used only for: topology + 95%HPD anchors; its height= field is untrustworthy and must not be used
+#   · Node->mcmc.txt column mapping: shortest-interval HPD pairing (max|ΔHPD| ≤ 0.2 Ma)
 suppressMessages({library(ape)})
 
 base   <- "E:/Linux_wf/1.2026"
@@ -31,7 +31,7 @@ make_figlabel <- function(df) {
   paste0(df$Genus, " ", sp, " ", df$Revised_strain_ID)
 }
 
-## ---- FigTree.tre 解析：拓扑 + 各内部节点 95%HPD（height 弃用） ----
+## ---- FigTree.tre parsing: topology + 95%HPD per internal node (height discarded) ----
 read_mcmctree_fig <- function(f) {
   txt <- paste(readLines(f, warn = FALSE), collapse = "")
   i1 <- regexpr("\\(", txt); t1 <- substr(txt, i1, nchar(txt))
@@ -63,7 +63,7 @@ read_mcmctree_fig <- function(f) {
   list(tree = tr, hpd_lo = hpd_lo, hpd_hi = hpd_hi)
 }
 
-## ---- mcmc.txt：全部 t_ 列（单位 100 Myr） ----
+## ---- mcmc.txt: all t_ columns (unit 100 Myr) ----
 read_mcmc <- function(f) {
   x <- read.delim(f, check.names = FALSE, stringsAsFactors = FALSE)
   tc <- grep("^t_", names(x))
@@ -71,14 +71,14 @@ read_mcmc <- function(f) {
   x[, tc, drop = FALSE]
 }
 
-## ---- 最短区间 HPD（与 MCMCtree/FigTree 同口径；已验证与 Table 1 逐字一致） ----
+## ---- Shortest-interval HPD (same convention as MCMCtree/FigTree; verified verbatim identical to Table 1) ----
 hpd_short <- function(x, p = 0.95) {
   x <- sort(x); n <- length(x); k <- floor(n * p)
   i <- which.min(x[(k + 1):n] - x[1:(n - k)])
   c(x[i], x[i + k])
 }
 
-## ---- 节点→列 映射：最短区间 HPD 配对 ----
+## ---- Node->column mapping: shortest-interval HPD pairing ----
 map_nodes_to_cols <- function(fig_lo, fig_hi, mcm, tol = 0.2) {
   q <- lapply(seq_len(ncol(mcm)), function(j) hpd_short(mcm[, j]) * 100)
   qlo <- sapply(q, `[`, 1); qhi <- sapply(q, `[`, 2)
@@ -88,8 +88,8 @@ map_nodes_to_cols <- function(fig_lo, fig_hi, mcm, tol = 0.2) {
   pairs <- which(D <= tol, arr.ind = TRUE)
   if (nrow(pairs) < n) {
     worst <- apply(D, 1, min)
-    stop("仅 ", nrow(pairs), "/", n, " 个节点能在 ±", tol,
-         " Ma 内按最短HPD配对；残差(Ma)：\n",
+    stop("Only ", nrow(pairs), "/", n, " nodes could be paired by shortest HPD within ±", tol,
+         " Ma; residuals (Ma):\n",
          paste(sprintf("  node[%d] %.2f", which(worst > tol), worst[worst > tol]),
                collapse = "\n"))
   }
@@ -99,13 +99,13 @@ map_nodes_to_cols <- function(fig_lo, fig_hi, mcm, tol = 0.2) {
     i <- pairs[k, 1]; j <- pairs[k, 2]
     if (!used_r[i] && !used_c[j]) { col_of[i] <- j; used_r[i] <- TRUE; used_c[j] <- TRUE }
   }
-  if (!all(used_r)) stop("存在未分配节点——请把诊断输出发我看")
-  cat(sprintf("    最短HPD配对完成：max|ΔHPD|=%.2f Ma\n",
+  if (!all(used_r)) stop("Unassigned nodes remain — please send me the diagnostic output")
+  cat(sprintf("    Shortest-HPD pairing done: max|ΔHPD|=%.2f Ma\n",
               max(D[cbind(seq_len(n), col_of)])))
   col_of
 }
 
-## ---- 拓扑辅助 ----
+## ---- Topology helpers ----
 tips_in_clade <- function(tr, node) {
   ed <- which(tr$edge[, 1] == node)
   if (length(ed) == 0) return(tr$tip.label[node])
@@ -120,7 +120,7 @@ clade_desc <- function(tr, node, lab_map, n_rep = 2) {
          paste0(lab_map[reps], collapse = " + "), more)
 }
 
-## ---- 主循环 ----
+## ---- Main loop ----
 out <- list()
 for (g in names(dirs)) {
   f   <- Sys.glob(file.path(base, dirs[[g]], "09_mcmctree", "FigTree.tre"))[1]
@@ -130,9 +130,9 @@ for (g in names(dirs)) {
   
   nd_ids  <- nt + seq_len(tr$Nnode)
   col_of  <- map_nodes_to_cols(obj$hpd_lo[nd_ids], obj$hpd_hi[nd_ids], mcm)
-  mean_ma <- colMeans(mcm)[col_of] * 100   # ★ 年龄 = 后验均值（与 Table 1 同口径）
+  mean_ma <- colMeans(mcm)[col_of] * 100   # ★ age = posterior mean (same convention as Table 1)
   
-  cat(sprintf("  %-15s tips=%2d  内部节点=%d\n", g, nt, tr$Nnode))
+  cat(sprintf("  %-15s tips=%2d  internal nodes=%d\n", g, nt, tr$Nnode))
   
   sub_meta <- meta[match(tr$tip.label, meta$Abbreviation), ]
   stopifnot(!any(is.na(sub_meta$Abbreviation)))
@@ -176,10 +176,10 @@ for (g in names(dirs)) {
               hp_cr[1], hp_cr[2]))
 }
 
-## ---- 汇总输出：属原序 + 属内年龄从老到新 ----
+## ---- Summary output: genera in original order + ages within genus from old to young ----
 tab <- do.call(rbind, out)
 tab <- tab[order(match(tab$Genus, names(dirs)), -tab[["Age (Ma)"]]), ]
 rownames(tab) <- NULL
 write.csv(tab, file.path(OUTDIR, "node_ages_all.csv"),
           row.names = FALSE, fileEncoding = "UTF-8")
-message("✔ 已输出 ", nrow(tab), " 行 → ", file.path(OUTDIR, "node_ages_all.csv"))
+message("✔ Output ", nrow(tab), " rows -> ", file.path(OUTDIR, "node_ages_all.csv"))

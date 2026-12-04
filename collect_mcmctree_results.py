@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-collect_inputs.py — 从每个属的结果目录中收集分歧时间/CAFE5/BAMM 关键文件,
-按 "属名_原文件名" 重命名后统一放入 collected/ 文件夹。
+collect_inputs.py — Collect key divergence-time/CAFE5/BAMM files from each genus's
+result directory, rename them as "genus_originalfilename", place in collected/.
 
-用法:
+Usage:
     python collect_inputs.py -c ../paths.json
 
-输出: ./collected_mcmctree/ 目录, 内含每个属的:
-    {genus}_input_tree.nwk        <- mcmctree 输入树 (含校准点标注) ★最重要
-    {genus}_calibrations.tsv      <- 校准点文件 (找到才拷)
-    {genus}_mcmctree.ctl          <- 运行参数
-    {genus}_figtree_head.txt      <- FigTree.tre 前 3000 字符 (修解析器用)
-    {genus}_mcmc_head.txt         <- mcmc.txt 前 10 行 (确认节点编号 t_nXX)
+Output: ./collected_mcmctree/ directory, containing for each genus:
+    {genus}_input_tree.nwk        <- mcmctree input tree (with calibration annotations) ★most important
+    {genus}_calibrations.tsv      <- Calibration file (copied only if found)
+    {genus}_mcmctree.ctl          <- Run parameters
+    {genus}_figtree_head.txt      <- First 3000 characters of FigTree.tre (for fixing the parser)
+    {genus}_mcmc_head.txt         <- First 10 lines of mcmc.txt (to confirm node numbering t_nXX)
 """
 
 import os
@@ -31,12 +31,12 @@ def warn(t):   print(f"  ⚠ {t}")
 
 
 def locate_subdir(base, names):
-    """在 base 及其下 2 层目录里找第一个名为 names 中任一值的目录"""
+    """Find the first directory under base (up to 2 levels down) whose name matches any value in names"""
     for name in names:
         p = os.path.join(base, name)
         if os.path.isdir(p):
             return p
-    # 递归两层搜索
+    # Recursive two-level search
     for dirpath, dirnames, _ in os.walk(base):
         for dd in dirnames:
             if dd in names:
@@ -45,7 +45,7 @@ def locate_subdir(base, names):
 
 
 def find_treefile_for_ctl(ctl_path, search_dirs):
-    """从 mcmctree.ctl 里读 treefile= 指向的文件, 并在几个候选目录里找"""
+    """Read the file pointed to by treefile= in mcmctree.ctl and look for it in several candidate directories"""
     tree_name = None
     seq_name = None
     if os.path.exists(ctl_path):
@@ -70,7 +70,7 @@ def find_treefile_for_ctl(ctl_path, search_dirs):
 
 
 def find_calibrations(base):
-    """在 base 下递归搜索校准点文件"""
+    """Recursively search under base for calibration files"""
     patterns = ['calibration*.tsv', '*calibration*.tsv',
                 'calibration*.txt', '*calib*.csv']
     for pat in patterns:
@@ -89,25 +89,25 @@ def head_of(path, nbytes):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('-c', '--config', required=True, help='paths.json 路径')
-    ap.add_argument('-o', '--out', default='collected_mcmctree', help='输出目录')
+    ap.add_argument('-c', '--config', required=True, help='path to paths.json')
+    ap.add_argument('-o', '--out', default='collected_mcmctree', help='output directory')
     args = ap.parse_args()
 
-    banner("收集各属关键文件")
+    banner("Collecting key files for each genus")
     cfg_path = os.path.abspath(args.config)
     with open(cfg_path) as f:
         cfg = json.load(f)
     cfg_dir = os.path.dirname(cfg_path)
-    info(f"读取配置: {cfg_path} ({len(cfg)} 个属)")
+    info(f"Reading config: {cfg_path} ({len(cfg)} genera)")
 
     outdir = os.path.abspath(args.out)
     os.makedirs(outdir, exist_ok=True)
 
     for genus, val in cfg.items():
         banner(genus)
-        # 解析 base 目录
+        # Resolve the base directory
         if isinstance(val, dict):
-            # 旧格式: {"mcmctree": "...", ...} → 取 mcmctree 的上两层
+            # Old format: {"mcmctree": "...", ...} -> take two levels up from mcmctree
             base = val.get('mcmctree', '')
             if base:
                 base = os.path.dirname(os.path.dirname(base))
@@ -117,17 +117,17 @@ def main():
             base = os.path.join(cfg_dir, base)
         base = os.path.abspath(base)
         if not os.path.isdir(base):
-            warn(f"目录不存在: {base}")
+            warn(f"Directory does not exist: {base}")
             continue
-        info(f"属根目录: {base}")
+        info(f"Genus root directory: {base}")
 
         safe_genus = re.sub(r'[^\w\-]', '_', genus)
         n_copied = 0
 
-        # ---- 定位 09_mcmctree ----
+        # ---- Locate 09_mcmctree ----
         mt_dir = locate_subdir(base, {'09_mcmctree', 'mcmctree'})
         if mt_dir:
-            info(f"mcmctree 目录: {mt_dir}")
+            info(f"mcmctree directory: {mt_dir}")
             search_dirs = [mt_dir,
                            os.path.dirname(mt_dir),
                            os.path.join(os.path.dirname(mt_dir), '08_iqtree')]
@@ -139,14 +139,14 @@ def main():
                 shutil.copy2(ctl, dst); n_copied += 1
                 ok(f"{safe_genus}_mcmctree.ctl")
 
-            # 输入树 (★ 含校准点标注)
+            # Input tree (★ with calibration annotations)
             tf = find_treefile_for_ctl(ctl, search_dirs)
             if tf['treefile']:
                 dst = os.path.join(outdir, f"{safe_genus}_input_tree.nwk")
                 shutil.copy2(tf['treefile'], dst); n_copied += 1
                 ok(f"{safe_genus}_input_tree.nwk  <- {os.path.basename(tf['treefile'])}")
             else:
-                # 兜底: 找目录里所有 nwk/tre, 优先名字含 input/mcmctree 的
+                # Fallback: find all nwk/tre files in the directory, preferring names containing input/mcmctree
                 cands = []
                 for pat in ('*.nwk', '*.tre', '*tree*'):
                     cands += glob.glob(os.path.join(mt_dir, pat))
@@ -156,11 +156,11 @@ def main():
                 if cands:
                     dst = os.path.join(outdir, f"{safe_genus}_input_tree.nwk")
                     shutil.copy2(sorted(cands)[0], dst); n_copied += 1
-                    ok(f"{safe_genus}_input_tree.nwk  (兜底: {os.path.basename(sorted(cands)[0])})")
+                    ok(f"{safe_genus}_input_tree.nwk  (fallback: {os.path.basename(sorted(cands)[0])})")
                 else:
-                    warn("未找到输入树文件! 请手动找 mcmctree.ctl 中 treefile= 指向的文件")
+                    warn("Input tree file not found! Please manually locate the file pointed to by treefile= in mcmctree.ctl")
 
-            # FigTree.tre 头部 (诊断解析格式)
+            # FigTree.tre head (diagnose parsing format)
             figtree = os.path.join(mt_dir, 'FigTree.tre')
             hd = head_of(figtree, 3000)
             if hd:
@@ -170,7 +170,7 @@ def main():
                 n_copied += 1
                 ok(f"{safe_genus}_figtree_head.txt")
 
-            # mcmc.txt 头部 (节点编号对照)
+            # mcmc.txt head (node numbering reference)
             mcmc = os.path.join(mt_dir, 'mcmc.txt')
             hd = head_of(mcmc, 1500)
             if hd:
@@ -180,7 +180,7 @@ def main():
                 n_copied += 1
                 ok(f"{safe_genus}_mcmc_head.txt")
         else:
-            warn(f"未找到 09_mcmctree 目录 (在 {base} 下)")
+            warn(f"09_mcmctree directory not found (under {base})")
 
         # ---- calibrations ----
         cal = find_calibrations(base)
@@ -189,15 +189,15 @@ def main():
             shutil.copy2(cal, dst); n_copied += 1
             ok(f"{safe_genus}_calibrations.tsv  <- {os.path.relpath(cal, base)}")
         else:
-            warn("未找到 calibrations 文件 (稍后口头告诉我校准来源即可)")
+            warn("Calibrations file not found (just tell me the calibration sources later)")
 
-        print(f"  本属共收集 {n_copied} 个文件")
+        print(f"  Collected {n_copied} files for this genus")
 
-    banner("完成")
-    print(f"所有文件已放入: {outdir}/")
-    print("\n请把这个文件夹整体发给我 (或打包 zip), 重点确认每个属都有:")
-    print("  ★ {genus}_input_tree.nwk   <- 含校准点标注的输入树")
-    print("    {genus}_calibrations.tsv (若存在)")
+    banner("Done")
+    print(f"All files placed in: {outdir}/")
+    print("\nPlease send me this whole folder (or a zip), and confirm each genus has:")
+    print("  ★ {genus}_input_tree.nwk   <- input tree with calibration annotations")
+    print("    {genus}_calibrations.tsv (if present)")
     print("    {genus}_figtree_head.txt")
     print("    {genus}_mcmc_head.txt")
 

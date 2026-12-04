@@ -1,31 +1,31 @@
 #!/usr/bin/env Rscript
 # ============================================================================
-# mcmctree_node_ages_cli.R — 单结果目录参数化版节点年龄附表生成器
+# mcmctree_node_ages_cli.R — Parameterized single-results-directory node-age supplementary-table generator
 #
-# 源自 mcmctree_table_node_ages.R（多属项目版），计算口径逐字保留：
-#   · 年龄    = mcmc.txt 各 t_ 列的后验均值
-#   · 95%HPD  = mcmc.txt 各 t_ 列的最短区间 HPD（非等尾分位数）
-#   · FigTree.tre 仅用于拓扑 + 95%HPD 锚点；其 height= 字段不可信，禁止使用
-#   · 节点→mcmc.txt 列映射：最短区间 HPD 配对（max|ΔHPD| ≤ 0.2 Ma）
+# Derived from mcmctree_table_node_ages.R (multi-genus project version); the calculation conventions are preserved verbatim:
+#   · Age    = posterior mean of each t_ column in mcmc.txt
+#   · 95%HPD  = shortest-interval HPD of each t_ column in mcmc.txt (not equal-tail quantiles)
+#   · FigTree.tre is used only for topology + 95%HPD anchors; its height= field is untrustworthy and must not be used
+#   · Node->mcmc.txt column mapping: shortest-interval HPD pairing (max|ΔHPD| ≤ 0.2 Ma)
 #
-# 用法：
-#   Rscript mcmctree_node_ages_cli.R --results <genome_wf结果目录> [选项]
+# Usage:
+#   Rscript mcmctree_node_ages_cli.R --results <genome_wf results directory> [options]
 #   Rscript mcmctree_node_ages_cli.R --help
 #
-# 选项：
-#   --results DIR     必填，genome_wf 结果目录（内含 09_mcmctree/FigTree.tre 与 mcmc.txt）
-#   --meta FILE       可选，metadata.tsv（需含 Abbreviation / Species name /
-#                     Revised strain ID / Group 列；提供后输出 FigLabel 并标记 MAG）
-#   --outgroup REGEX  可选，外群 FigLabel 正则（如 "^Pseudomonas |^Vibrio "）；
-#                     提供后输出 genus crown / genus stem 标记
-#   --project NAME    可选，Genus 列取值（默认取 results 目录名）
-#   --outdir DIR      可选，输出目录（默认 <results>/90_analysis）
+# Options:
+#   --results DIR     Required; genome_wf results directory (containing 09_mcmctree/FigTree.tre and mcmc.txt)
+#   --meta FILE       Optional; metadata.tsv (must contain Abbreviation / Species name /
+#                     Revised strain ID / Group columns; when provided, outputs FigLabel and flags MAGs)
+#   --outgroup REGEX  Optional; regex for outgroup FigLabel (e.g. "^Pseudomonas |^Vibrio ");
+#                     when provided, outputs genus crown / genus stem flags
+#   --project NAME    Optional; value for the Genus column (defaults to the results directory name)
+#   --outdir DIR      Optional; output directory (default <results>/90_analysis)
 #
-# 依赖：R (>= 4.0) + ape
+# Dependencies: R (>= 4.0) + ape
 # ============================================================================
 suppressMessages({library(ape)})
 
-## ---- 参数解析 ----
+## ---- Argument parsing ----
 parse_args <- function(argv) {
   out <- list(results = NULL, meta = "", outgroup = "", project = "", outdir = "")
   i <- 1
@@ -39,14 +39,14 @@ parse_args <- function(argv) {
     } else if (a == "--outgroup")  { out$outgroup <- argv[i + 1]; i <- i + 2
     } else if (a == "--project")   { out$project <- argv[i + 1]; i <- i + 2
     } else if (a == "--outdir")    { out$outdir <- argv[i + 1]; i <- i + 2
-    } else { cat("未知参数:", a, "\n"); quit(status = 1) }
+    } else { cat("Unknown argument:", a, "\n"); quit(status = 1) }
   }
   if (is.null(out$results) || !dir.exists(out$results)) {
-    cat("错误: --results 必须为已存在的目录\n"); quit(status = 1)
+    cat("Error: --results must be an existing directory\n"); quit(status = 1)
   }
   out$results <- normalizePath(out$results, winslash = "/")
   if (nzchar(out$meta) && !file.exists(out$meta)) {
-    cat("错误: --meta 文件不存在:", out$meta, "\n"); quit(status = 1)
+    cat("Error: --meta file does not exist:", out$meta, "\n"); quit(status = 1)
   }
   if (!nzchar(out$project)) out$project <- basename(out$results)
   if (!nzchar(out$outdir)) out$outdir <- file.path(out$results, "90_analysis")
@@ -59,7 +59,7 @@ self_file <- function() {
 }
 OPT <- parse_args(commandArgs(trailingOnly = TRUE))
 
-## ---- FigTree.tre 解析：拓扑 + 各内部节点 95%HPD（height 弃用） ----
+## ---- FigTree.tre parsing: topology + 95%HPD per internal node (height discarded) ----
 read_mcmctree_fig <- function(f) {
   txt <- paste(readLines(f, warn = FALSE), collapse = "")
   i1 <- regexpr("\\(", txt); t1 <- substr(txt, i1, nchar(txt))
@@ -91,7 +91,7 @@ read_mcmctree_fig <- function(f) {
   list(tree = tr, hpd_lo = hpd_lo, hpd_hi = hpd_hi)
 }
 
-## ---- mcmc.txt：全部 t_ 列（单位 100 Myr） ----
+## ---- mcmc.txt: all t_ columns (unit 100 Myr) ----
 read_mcmc <- function(f) {
   x <- read.delim(f, check.names = FALSE, stringsAsFactors = FALSE)
   tc <- grep("^t_", names(x))
@@ -99,14 +99,14 @@ read_mcmc <- function(f) {
   x[, tc, drop = FALSE]
 }
 
-## ---- 最短区间 HPD（与 MCMCtree/FigTree 同口径） ----
+## ---- Shortest-interval HPD (same convention as MCMCtree/FigTree) ----
 hpd_short <- function(x, p = 0.95) {
   x <- sort(x); n <- length(x); k <- floor(n * p)
   i <- which.min(x[(k + 1):n] - x[1:(n - k)])
   c(x[i], x[i + k])
 }
 
-## ---- 节点→列 映射：最短区间 HPD 配对 ----
+## ---- Node->column mapping: shortest-interval HPD pairing ----
 map_nodes_to_cols <- function(fig_lo, fig_hi, mcm, tol = 0.2) {
   q <- lapply(seq_len(ncol(mcm)), function(j) hpd_short(mcm[, j]) * 100)
   qlo <- sapply(q, `[`, 1); qhi <- sapply(q, `[`, 2)
@@ -116,8 +116,8 @@ map_nodes_to_cols <- function(fig_lo, fig_hi, mcm, tol = 0.2) {
   pairs <- which(D <= tol, arr.ind = TRUE)
   if (nrow(pairs) < n) {
     worst <- apply(D, 1, min)
-    stop("仅 ", nrow(pairs), "/", n, " 个节点能在 ±", tol,
-         " Ma 内按最短HPD配对；残差(Ma)：\n",
+    stop("Only ", nrow(pairs), "/", n, " nodes could be paired by shortest HPD within ±", tol,
+         " Ma; residuals (Ma):\n",
          paste(sprintf("  node[%d] %.2f", which(worst > tol), worst[worst > tol]),
                collapse = "\n"))
   }
@@ -127,22 +127,22 @@ map_nodes_to_cols <- function(fig_lo, fig_hi, mcm, tol = 0.2) {
     i <- pairs[k, 1]; j <- pairs[k, 2]
     if (!used_r[i] && !used_c[j]) { col_of[i] <- j; used_r[i] <- TRUE; used_c[j] <- TRUE }
   }
-  if (!all(used_r)) stop("存在未分配节点——请检查 FigTree.tre 与 mcmc.txt 是否同源")
-  cat(sprintf("    最短HPD配对完成：max|ΔHPD|=%.2f Ma\n",
+  if (!all(used_r)) stop("Unassigned nodes remain — check that FigTree.tre and mcmc.txt come from the same run")
+  cat(sprintf("    Shortest-HPD pairing done: max|ΔHPD|=%.2f Ma\n",
               max(D[cbind(seq_len(n), col_of)])))
   col_of
 }
 
-## ---- 字节级 UTF-8 CSV 写出（免疫 Windows locale 转码损坏） ----
-## 背景：部分 Windows R 配置下 write.csv/writeLines 会对非 ASCII 字符做
-## 7 位截断或 <U+XXXX> 替换；charToRaw + writeBin 可保证逐字节输出。
+## ---- Byte-level UTF-8 CSV writing (immune to Windows locale transcoding corruption) ----
+## Background: under some Windows R configurations, write.csv/writeLines 7-bit-truncate
+## non-ASCII characters or replace them with <U+XXXX>; charToRaw + writeBin guarantees byte-exact output.
 csv_field <- function(x) {
-  x <- as.character(x)   # 不做 trim：保留 metadata 标签中的原有空格（与原脚本输出一致）
+  x <- as.character(x)   # no trimming: keep the original spaces in metadata labels (consistent with the original script's output)
   x[is.na(x)] <- ""
   paste0('"', gsub('"', '""', x), '"')
 }
 write_csv_utf8 <- function(tab, path) {
-  # 按列转换（与 write.csv 的 as.character 数值格式一致：107 而非 107.0）
+  # Convert column by column (numeric formatting matches write.csv's as.character: 107 not 107.0)
   cols <- lapply(tab, function(col) {
     if (is.numeric(col)) trimws(as.character(col)) else as.character(col)
   })
@@ -152,7 +152,7 @@ write_csv_utf8 <- function(tab, path) {
   writeBin(charToRaw(paste0(txt, "\n")), path)
 }
 
-## ---- 拓扑辅助 ----
+## ---- Topology helpers ----
 tips_in_clade <- function(tr, node) {
   ed <- which(tr$edge[, 1] == node)
   if (length(ed) == 0) return(tr$tip.label[node])
@@ -167,16 +167,16 @@ clade_desc <- function(tr, node, lab_map, n_rep = 2) {
          paste0(lab_map[reps], collapse = " + "), more)
 }
 
-## ---- 主流程（单结果目录） ----
+## ---- Main workflow (single results directory) ----
 g       <- OPT$project
 f_tre   <- file.path(OPT$results, "09_mcmctree", "FigTree.tre")
 f_mcmc  <- file.path(OPT$results, "09_mcmctree", "mcmc.txt")
 for (f in c(f_tre, f_mcmc)) {
-  if (!file.exists(f)) { cat("错误: 缺少文件", f, "\n"); quit(status = 1) }
+  if (!file.exists(f)) { cat("Error: missing file", f, "\n"); quit(status = 1) }
 }
 dir.create(OPT$outdir, showWarnings = FALSE, recursive = TRUE)
 
-## 元数据（可选）：提供且列齐全则构建 FigLabel / MAG 集合
+## Metadata (optional): build FigLabel / MAG set if provided with all columns present
 has_meta <- nzchar(OPT$meta)
 if (has_meta) {
   meta <- read.delim(OPT$meta, stringsAsFactors = FALSE, check.names = FALSE, quote = "\"")
@@ -184,8 +184,8 @@ if (has_meta) {
   names(meta)[names(meta) == "Revised strain ID"] <- "Revised_strain_ID"
   need_cols <- c("Abbreviation", "Species_name", "Revised_strain_ID", "Group")
   if (!all(need_cols %in% names(meta))) {
-    cat("警告: metadata 缺少列（", paste(setdiff(need_cols, names(meta)), collapse = ", "),
-        "），改用 tip 原名且不标记 MAG\n")
+    cat("Warning: metadata is missing columns (", paste(setdiff(need_cols, names(meta)), collapse = ", "),
+        "); falling back to raw tip names and not flagging MAGs\n")
     has_meta <- FALSE
   }
 }
@@ -195,15 +195,15 @@ mcm <- read_mcmc(f_mcmc)
 
 nd_ids  <- nt + seq_len(tr$Nnode)
 col_of  <- map_nodes_to_cols(obj$hpd_lo[nd_ids], obj$hpd_hi[nd_ids], mcm)
-mean_ma <- colMeans(mcm)[col_of] * 100   # 年龄 = 后验均值
+mean_ma <- colMeans(mcm)[col_of] * 100   # age = posterior mean
 
-cat(sprintf("  %-15s tips=%2d  内部节点=%d\n", g, nt, tr$Nnode))
+cat(sprintf("  %-15s tips=%2d  internal nodes=%d\n", g, nt, tr$Nnode))
 
 if (has_meta) {
   sub_meta <- meta[match(tr$tip.label, meta$Abbreviation), ]
   if (any(is.na(sub_meta$Abbreviation))) {
     bad <- tr$tip.label[is.na(sub_meta$Abbreviation)]
-    cat("警告: 以下 tip 在 metadata 中无 Abbreviation 匹配，改用 tip 原名:",
+    cat("Warning: the following tips have no Abbreviation match in metadata; falling back to raw tip names:",
         paste(bad, collapse = ", "), "\n")
     has_meta <- FALSE
   }
@@ -219,7 +219,7 @@ if (has_meta) {
   mag_set <- character(0)
 }
 
-## crown / stem 标记（仅当提供外群正则时计算）
+## Crown / stem flags (computed only when the outgroup regex is provided)
 kids     <- split(tr$edge[, 2], tr$edge[, 1])
 root     <- nt + 1L
 crown_nd <- NA_integer_; stem_nd <- NA_integer_
@@ -228,10 +228,10 @@ if (nzchar(OPT$outgroup)) {
   if (length(ingroup) >= 2) {
     crown_nd <- getMRCA(tr, ingroup)
     stem_nd  <- tr$edge[which(tr$edge[, 2] == crown_nd), 1]
-    ## crown 即根节点时无父边，结果为长度 0 向量，统一归为 NA
+    ## When the crown is the root node there is no parent edge, giving a length-0 vector; uniformly treated as NA
     if (length(stem_nd) == 0) stem_nd <- NA_integer_
   } else {
-    cat("警告: 外群正则过滤后 ingroup < 2，跳过 crown/stem 标记\n")
+    cat("Warning: fewer than 2 ingroup tips after outgroup-regex filtering; skipping crown/stem flags\n")
   }
 }
 

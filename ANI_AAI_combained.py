@@ -2,11 +2,11 @@
 # -*- coding: utf-8 -*-
 """
 ANI_AAI_combined_xlsx.py
-自动扫描文件夹中所有 ANI / AAI Upper Matrix 文件，
-按前缀配对，输出 .xlsx——每个单元格内两行：
-第一行 ANI，第二行 AAI（自动换行显示）。
+Automatically scans a folder for all ANI / AAI Upper Matrix files,
+pairs them by prefix, and outputs a .xlsx file — two rows per cell:
+the first row shows ANI, the second row shows AAI (displayed with text wrapping).
 
-依赖：pip install openpyxl
+Dependency: pip install openpyxl
 """
 
 import os
@@ -17,7 +17,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 
 
 def read_upper(path):
-    """读取上三角矩阵，自动补全对称值，跳过空字段和异常字符"""
+    """Read an upper-triangular matrix, auto-fill symmetric values, skip empty fields and invalid characters"""
     with open(path) as f:
         lines = [l.rstrip('\n') for l in f if l.strip()]
 
@@ -66,12 +66,12 @@ def merge_pair(prefix, ani_path, aai_path):
     ws = wb.active
     ws.title = 'ANI_AAI'
 
-    # ---------- 样式 ----------
+    # ---------- Styles ----------
     wrap = Alignment(wrapText=True, horizontal='center', vertical='center')
     bold = Font(bold=True)
     header_fill = PatternFill('solid', fgColor='D9E1F2')
 
-    # ---------- 表头 ----------
+    # ---------- Header ----------
     ws.cell(row=1, column=1, value='Genome').font = bold
     ws.cell(row=1, column=1).fill = header_fill
     ws.cell(row=1, column=1).alignment = wrap
@@ -81,7 +81,7 @@ def merge_pair(prefix, ani_path, aai_path):
         c.fill = header_fill
         c.alignment = wrap
 
-    # ---------- 数据 ----------
+    # ---------- Data ----------
     for i, n1 in enumerate(names, start=2):
         c = ws.cell(row=i, column=1, value=n1)
         c.font = bold
@@ -97,9 +97,9 @@ def merge_pair(prefix, ani_path, aai_path):
                 text = (f'{a:.2f}\n{b:.2f}' if a is not None and b is not None
                         else 'NA\nNA')
             cell = ws.cell(row=i, column=j, value=text)
-            cell.alignment = wrap          # 关键：单元格内自动换行
+            cell.alignment = wrap          # Key: wrap text within the cell
 
-    # ---------- 列宽 / 行高 ----------
+    # ---------- Column widths / row heights ----------
     ws.column_dimensions['A'].width = 12
     for j in range(2, len(names) + 2):
         col = ws.cell(row=1, column=j).column_letter
@@ -117,9 +117,9 @@ if __name__ == '__main__':
     folder = '.'
     pairs = find_pairs(folder)
     if not pairs:
-        print('未找到可配对的 ANI/AAI 文件，请检查文件命名。')
+        print('No pairable ANI/AAI files found. Please check the file naming.')
     else:
-        print(f'共找到 {len(pairs)} 组 ANI+AAI 文件：')
+        print(f'Found {len(pairs)} group(s) of ANI+AAI files in total:')
         for prefix, _, _ in pairs:
             print(f'  - {prefix}')
         print('-' * 60)

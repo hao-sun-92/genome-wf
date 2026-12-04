@@ -1,6 +1,6 @@
 #!/usr/bin/env Rscript
-# fig_rate_vs_time.R — 各属分支时长 vs 替代速率
-#   + Spearman 相关系数标注 + 根枝标出 + 分支速率表（branch_rates_all_genera.csv）
+# fig_rate_vs_time.R — Per genus: branch duration vs substitution rate
+#   + Spearman correlation annotation + root branch flagged + branch-rate table (branch_rates_all_genera.csv)
 suppressMessages({library(ggplot2); library(dplyr); library(patchwork)})
 
 base   <- "E:/Linux_wf/1.2026"
@@ -18,13 +18,13 @@ pl <- lapply(names(dirs), function(g) {
                           "branch_rates_tmp.csv"))[1]
   d <- read.csv(f)
   
-  ## 根枝 = 时长最长的分支，用空心三角标出
+  ## Root branch = the branch with the longest duration, marked with a hollow triangle
   d$is_root <- d$time_myr == max(d$time_myr)
   
-  ## ---------- Spearman 相关（趋势描述用，勿报 lm p 值）----------
+  ## ---------- Spearman correlation (for trend description only; do not report lm p-values) ----------
   sp <- suppressWarnings(cor.test(d$time_myr, d$rate, method = "spearman"))
   
-  ## ---------- 分支速率表 ----------
+  ## ---------- Branch-rate table ----------
   tab <- data.frame(
     genus            = g,
     parent_node      = d$parent,
@@ -51,14 +51,14 @@ pl <- lapply(names(dirs), function(g) {
     theme_bw(base_size = 10)
 })
 names(pl) <- names(dirs)
-## 合并导出所有属的分支速率表
+## Export the combined branch-rate table for all genera
 bind_rows(all_tab) %>%
   write.csv(file.path(outdir, "branch_rates_all_genera.csv"), row.names = FALSE)
 
 for (g in names(dirs)) saveRDS(pl[[g]],
                                file.path(outdir, paste0("plotobj_rate_", g, ".rds")))
 
-## 合图输出
+## Combined figure output
 p_all <- wrap_plots(pl, nrow = 1)
 print(p_all)
 ggsave(file.path(outdir, "fig_rate_vs_time.pdf"), p_all,

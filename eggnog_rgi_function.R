@@ -1,10 +1,10 @@
 #!/usr/bin/env Rscript
-# fig_functional.R -- eggnog+RGI 功能富集图 (2列x3行, 子图内部美化版)
-# 布局不变; 只修每个子图内部: A点过大/B strip截断/C1标签/D1轴标签挤压
+# fig_functional.R -- eggnog+RGI functional enrichment figure (2 cols x 3 rows, polished inner-panel version)
+# Layout unchanged; only inner-panel fixes: A oversized points / B strip truncation / C1 labels / D1 cramped axis labels
 
 need <- c("tidyverse", "patchwork", "ggrepel")
 miss <- need[!sapply(need, requireNamespace, quietly = TRUE)]
-if (length(miss)) stop("缺包: ", paste(miss, collapse = ", "), " -> install.packages()")
+if (length(miss)) stop("Missing packages: ", paste(miss, collapse = ", "), " -> install.packages()")
 
 suppressMessages({library(tidyverse); library(patchwork); library(ggrepel)})
 
@@ -21,7 +21,7 @@ th <- theme_classic(base_size = 7) +
         legend.title = element_text(size = 5.5),
         legend.text  = element_text(size = 5.5))
 
-# ---------- 核心 KO 清单 ----------
+# ---------- Core KO list ----------
 core_ko <- tribble(
   ~feature, ~label, ~side,
   "K01470", "Creatininase",              "Seagrass-enriched",
@@ -39,19 +39,19 @@ core_ko <- tribble(
   "K06193", "PhnA (phosphonate)",        "Reference-enriched")
 core_ko$label <- paste0(core_ko$feature, "  ", core_ko$label)
 ko_lab  <- setNames(core_ko$label, core_ko$feature)
-## ★ B面板strip用短标签, 避免竖排文字被截断
+## ★ Short labels for the B-panel strips, avoiding truncated vertical text
 ko_side_short <- setNames(ifelse(core_ko$side == "Seagrass-enriched",
                                  "Seagrass+", "Ref+"), core_ko$feature)
 ko_side <- setNames(core_ko$side, core_ko$feature)
 
-# ================= Panel A: 双向富集气泡图 =================
+# ================= Panel A: bidirectional enrichment bubble plot =================
 all <- read.csv(file.path(indir, "eggnog_enrichment_all.csv")) %>%
   mutate(sg_rate = sg_pos / sg_n, ref_rate = ref_pos / ref_n) %>%
   mutate(dir = case_when(p_adj >= 0.05 ~ "ns",
                          sg_rate > ref_rate ~ "Seagrass+",
                          TRUE ~ "Ref+"))
 
-## ★ A修: 点缩小 (0.5-2.2), ns点再降alpha压背景
+## ★ A fix: shrink points (0.5-2.2), lower alpha of ns points to push them into the background
 pA <- ggplot(all, aes(ref_rate, sg_rate)) +
   geom_point(data = filter(all, dir == "ns"),
              aes(size = -log10(p_adj)), color = "grey85", alpha = 0.5) +
@@ -68,7 +68,7 @@ pA <- ggplot(all, aes(ref_rate, sg_rate)) +
   th + theme(legend.position = "bottom",
              legend.key.size = unit(2, "mm"),
              legend.box = "vertical", legend.margin = margin(0, 0, 0, 0),
-             ## ★ y轴标题贴近轴
+             ## ★ y-axis title close to the axis
              axis.title.y = element_text(size = 6.5, margin = margin(r = 1)),
              axis.title.x = element_text(size = 6.5, margin = margin(t = 1)))
 
@@ -78,7 +78,7 @@ pA <- pA + geom_text_repel(
   max.overlaps = 25, min.segment.length = 0, segment.size = 0.2,
   seed = 1)
 
-# ================= Panel B: 核心KO存在/缺失热图 =================
+# ================= Panel B: core KO presence/absence heatmap =================
 meta <- read.csv(metapath)
 pa   <- read.csv(file.path(indir, "eggnog_ko_presence_absence.csv"),
                  row.names = 1, check.names = FALSE)
@@ -90,7 +90,7 @@ mat <- mat[ord$genome, ]
 
 heat <- as.data.frame(mat) %>% rownames_to_column("genome") %>%
   pivot_longer(-genome, names_to = "feature", values_to = "pres") %>%
-  ## ★ B修: strip标签换短版 + 水平放
+  ## ★ B fix: switch strip labels to the short version + horizontal orientation
   mutate(lab  = factor(ko_lab[feature],  levels = rev(core_ko$label)),
          side = factor(ko_side_short[feature],
                        levels = c("Seagrass+", "Ref+")),
@@ -115,13 +115,13 @@ pB <- ggplot(heat, aes(genome, lab, fill = factor(pres))) +
   labs(title = "B  Core KO presence", x = NULL, y = NULL) +
   th + theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(),
              axis.text.y = element_text(size = 5.5),
-             strip.text.y = element_text(angle = 0, size = 5.5),  # ★ 水平+小字, 不截断
+             strip.text.y = element_text(angle = 0, size = 5.5),  # ★ horizontal + small font, no truncation
              strip.background = element_blank(),
              legend.key.size = unit(2, "mm"),
              legend.position = "right")
 pB_full <- pB / pB_strip + plot_layout(heights = c(1, 0.035))
 
-# ================= Panel C1: GCA-2746365 属内斜率图 =================
+# ================= Panel C1: GCA-2746365 within-genus slope chart =================
 gen <- read.csv(file.path(indir, "eggnog_enrichment_genus.csv")) %>%
   mutate(sg_rate = sg_pos / sg_n, ref_rate = ref_pos / ref_n)
 
@@ -129,14 +129,14 @@ desc <- all %>% distinct(feature, description)
 c1 <- gen %>% filter(genus == "GCA-2746365", p_adj < 0.05) %>%
   left_join(desc, by = "feature") %>%
   mutate(dir = ifelse(sg_rate > ref_rate, "sg", "ref"),
-         ## ★ C1修: 描述截14字符 + KO号, 字号5
+         ## ★ C1 fix: description truncated to 14 characters + KO number, font size 5
          dlab = paste0(feature, " ",
                        substr(coalesce(as.character(description), ""), 1, 14))) %>%
   group_by(dir) %>% arrange(p, .by_group = TRUE) %>%
   mutate(rank = row_number()) %>% ungroup() %>%
   filter((dir == "sg" & rank <= 8) | (dir == "ref" & rank <= 4)) %>%
   mutate(order = row_number())
-stopifnot("C1 无数据, 检查 genus 过滤和 p_adj 列" = nrow(c1) > 0)
+stopifnot("C1 has no data; check the genus filter and the p_adj column" = nrow(c1) > 0)
 c1 <- c1 %>% mutate(dlab = factor(dlab, levels = dlab[order]))
 
 c1_long <- c1 %>%
@@ -156,7 +156,7 @@ pC1 <- ggplot(c1_long, aes(rate, dlab)) +
              legend.key.size = unit(2, "mm"),
              axis.text.y = element_text(size = 5))
 
-# ================= Panel C2: 核心KO x 5属 方向支持度矩阵 =================
+# ================= Panel C2: core KO x 5 genera direction-support matrix =================
 genus_ord <- c("GCA-2746365", "JABDPF01", "Sva-25", "Photobacterium", "SZUA-186")
 c2 <- gen %>% filter(feature %in% core_ko$feature) %>%
   mutate(diff = sg_rate - ref_rate,
@@ -185,12 +185,12 @@ rgi_load <- read.csv(file.path(indir, "rgi_amr_per_genome.csv")) %>%
 pv_raw  <- wilcox.test(n_ps ~ group, data = rgi_load)$p.value
 pv_norm <- wilcox.test(AMR_per_Mb ~ group, data = rgi_load)$p.value
 
-## ★ D1修: x轴标签5号 (原来Seagrass/Reference挤在一起), p值位置收进图内
-## box_theme 定义一次, 放在 pD1a 之前 (替换原来的两处)
+## ★ D1 fix: x-axis labels at size 5 (originally Seagrass/Reference were squeezed together), p-value pulled inside the plot
+## box_theme defined once, placed before pD1a (replacing the original two occurrences)
 box_theme <- th + theme(
   axis.text.x = element_text(size = 5),
   legend.position = "none",
-  ## ★ y轴标题贴近轴
+  ## ★ y-axis title close to the axis
   axis.title.y = element_text(size = 6.5, margin = margin(r = 1)))
 
 pD1a <- ggplot(rgi_load, aes(group, n_ps, fill = group)) +
@@ -200,7 +200,7 @@ pD1a <- ggplot(rgi_load, aes(group, n_ps, fill = group)) +
   geom_jitter(width = 0.06, size = 0.3, alpha = 0.9, color = "black") +
   scale_fill_manual(values = c("#D95F02", "#1B9E77")) +
   labs(title = "D1a  Raw PS hits*", y = "PS hits per genome", x = NULL) +
-  box_theme +                                                    # ← 只引用, 不再赋值
+  box_theme +                                                    # <- referenced only, no longer assigned
   annotate("text", x = 1.5, y = max(rgi_load$n_ps) * 0.98,
            label = sprintf("p = %.3f*", pv_raw), size = 2)
 
@@ -218,7 +218,7 @@ pD1b <- ggplot(rgi_load, aes(group, AMR_per_Mb, fill = group)) +
 
 pD1 <- pD1a | pD1b
 
-# ---- D2: AMR 富集条形图 + † 临床类标记 ----
+# ---- D2: AMR enrichment bar chart + † clinical-class markers ----
 rgi_enr <- read.csv(file.path(indir, "rgi_enrichment_all.csv")) %>%
   mutate(sg_rate = sg_pos / sg_n, ref_rate = ref_pos / ref_n) %>%
   filter(p_adj < 0.05)
@@ -231,7 +231,7 @@ rgi_enr <- rgi_enr %>%
   mutate(cat = ifelse(str_detect(tolower(feature), clinical_kw),
                       "Clinical antibiotic class",
                       "Other (natural-product associated)"))
-print(rgi_enr %>% select(feature, cat) %>% distinct())  # <-- 核对分类表
+print(rgi_enr %>% select(feature, cat) %>% distinct())  # <-- cross-check the classification table
 
 rgi_enr <- rgi_enr %>%
   mutate(feat = paste0(level, ": ", substr(feature, 1, 24),
@@ -249,7 +249,7 @@ pD2 <- ggplot(d_long, aes(rate, feat)) +
   scale_fill_manual(values = c("Seagrass" = "#D95F02", "Reference" = "#1B9E77"),
                     name = NULL) +
   scale_x_continuous(labels = scales::percent,
-                     expand = expansion(mult = c(0, 0.05))) +    # ← 只保留这一个
+                     expand = expansion(mult = c(0, 0.05))) +    # <- keep only this one
   labs(title = "D2  AMR feature enrichment",
        x = "Presence rate   (\u2020 = clinical class)", y = NULL) +
   th + theme(legend.position = "top",
@@ -257,7 +257,7 @@ pD2 <- ggplot(d_long, aes(rate, feat)) +
              axis.text.y = element_text(size = 5.5),
              plot.margin = margin(2, 2, 2, 8, "mm"))
 
-# ================= 组合: 2列x3行 (原布局不变) =================
+# ================= Assemble: 2 cols x 3 rows (original layout unchanged) =================
 fig <- (pA + pB_full) / (pC1 + pC2) / (pD1 + pD2) +
   plot_layout(heights = c(1.15, 1, 0.9)) +
   plot_annotation(tag_levels = "A") &
@@ -268,10 +268,10 @@ tryCatch({
          width = 220, height = 280, units = "mm")
   ggsave(file.path(outdir, "fig_functional.png"), fig,
          width = 220, height = 280, units = "mm", dpi = 300)
-  cat("✅ 组合图保存完成\n")
-}, error = function(e) cat("❌ 组合图:", conditionMessage(e), "\n"))
+  cat("✅ Combined figure saved\n")
+}, error = function(e) cat("❌ Combined figure:", conditionMessage(e), "\n"))
 
-# 单 panel 保存
+# Save individual panels
 panels <- list(A = pA, C1 = pC1, C2 = pC2, D1 = pD1, D2 = pD2)
 for (pnm in names(panels)) {
   tryCatch(
@@ -282,7 +282,7 @@ for (pnm in names(panels)) {
 ggsave(file.path(outdir, "panel_B.pdf"), pB_full,
        width = 180, height = 80, units = "mm")
 
-cat("完成 ->", outdir, "\n")
+cat("Done ->", outdir, "\n")
 
 # Raw counts differ (p = 0.006) but are driven by MAG completeness
 # (rho = 0.76); after size normalization the difference is abolished.

@@ -1,57 +1,57 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-batch_antismash.py -- 批量运行 antiSMASH (适用于 MAG + 参考基因组混合批次)
+batch_antismash.py -- Batch-run antiSMASH (for mixed batches of MAGs + reference genomes)
 ================================================================================
 
-功能
-----
-1. 批量运行: 扫描输入文件夹中所有基因组 FASTA, 逐个调用 antiSMASH
-2. 断点续跑: 若 <output>/<基因组名>/<基因组名>.json 已存在且可解析,
-   自动跳过; 中断后重新执行同一命令即可从断点继续, 已完成的不重跑
-3. 结果汇总: 全部完成后生成 bgc_summary.csv, 每行一个基因组, 包含:
-     contigs, genome_size_Mb          -- 基本统计(大小直接从 FASTA 重算,可靠)
-     total_BGC                        -- 检出的 BGC 总数
-     contig_edge_BGC                  -- 落在 contig 边缘的 BGC 数(装配伪影)
-     filtered_BGC                     -- 剔除 contig-edge 后的 BGC 数(主分析用)
-     BGC_per_Mb, filtered_BGC_per_Mb  -- 按基因组大小归一化
-     BGC_types, filtered_BGC_types    -- 各类型数量(如 NRPS:2;terpene:1)
-   若提供 --completeness-table, 额外输出 completeness 和
+Features
+--------
+1. Batch execution: scan all genome FASTA files in the input folder and run antiSMASH one by one
+2. Resume from checkpoint: if <output>/<genome_name>/<genome_name>.json already exists and is parseable,
+   it is skipped automatically; after interruption, re-run the same command to resume; finished ones are not re-run
+3. Result summary: after everything finishes, generates bgc_summary.csv with one row per genome, containing:
+     contigs, genome_size_Mb          -- basic stats (size recomputed directly from FASTA, reliable)
+     total_BGC                        -- total number of detected BGCs
+     contig_edge_BGC                  -- number of BGCs on contig edges (assembly artifacts)
+     filtered_BGC                     -- number of BGCs after removing contig-edge ones (used in main analysis)
+     BGC_per_Mb, filtered_BGC_per_Mb  -- normalized by genome size
+     BGC_types, filtered_BGC_types    -- counts per type (e.g. NRPS:2;terpene:1)
+   If --completeness-table is provided, additionally outputs completeness and
    filtered_BGC_norm_comp = filtered_BGC / (completeness/100)
 
-用法
+Usage
 ----
-    python batch_antismash.py -i <基因组文件夹> -o <输出文件夹> -t <线程数>
+    python batch_antismash.py -i <genome folder> -o <output folder> -t <threads>
 
-示例
+Examples
 ----
-    # 基本用法(30 线程):
+    # Basic usage (30 threads):
     conda activate genome_antismash
     python batch_antismash.py \
         -i ~/input_all/ \
         -o ~/output_seagrass/40_antismash/ \
         -t 30
 
-    # 带基因组质量表, 输出完整度归一化列:
+    # With a genome quality table, output completeness-normalized columns:
     python batch_antismash.py \
         -i ~/input_all/ \
         -o ~/output_seagrass/40_antismash/ \
         -t 30 \
         --completeness-table ~/output_seagrass/01_quality/genome_quality_statistics.csv
 
-    # 中断后续跑: 直接重复执行同一命令, 已完成的基因组会显示 [skip]
+    # Resume after interruption: simply re-run the same command; finished genomes will show [skip]
 
-注意事项
---------
-- taxon 默认 bacteria, genefinding-tool 默认 prodigal(仅细菌可用)
-- 支持 .fna/.fasta/.fa/.fsa 扩展名(可带 .gz), 不区分大小写
-- 基因组大小一律从输入 FASTA 重算(antiSMASH JSON 的 seq 字段形态随版本变化,不可靠)
-- region 解析优先取 features(type==region), 无则回退到 areas(条目本身即 region),
-  两条路径互斥, 不会双计数
-- 完整度表匹配仅做精确匹配(忽略大小写/横线差异), 避免相似名称(如 P_rose/P_roseA)错配
-- 每个基因组的运行日志: <output>/logs/<基因组名>.log
-- 批次总日志: <output>/batch_antismash.log
-- 单个基因组失败不中断批次; 存在失败时退出码为 1
+Notes
+-----
+- taxon defaults to bacteria; genefinding-tool defaults to prodigal (bacteria only)
+- Supports .fna/.fasta/.fa/.fsa extensions (optionally .gz), case-insensitive
+- Genome size is always recomputed from the input FASTA (antiSMASH JSON seq field varies across versions, unreliable)
+- Region parsing prefers features (type==region), falling back to areas (entries are themselves regions);
+  the two paths are mutually exclusive, so no double counting
+- Completeness table matching is exact only (ignoring case/hyphen differences), avoiding mismatches between similar names (e.g. P_rose/P_roseA)
+- Per-genome run log: <output>/logs/<genome_name>.log
+- Batch master log: <output>/batch_antismash.log
+- A single genome failure does not abort the batch; exit code is 1 if any failures occurred
 """
 
 import argparse
@@ -69,9 +69,9 @@ from pathlib import Path
 FASTA_EXTS = {".fna", ".fasta", ".fa", ".fsa"}
 
 
-# ------------------------------------------------------------------ 工具函数
+# ------------------------------------------------------------------ Utility functions
 def log(msg, logfile=None):
-    """同时打印到屏幕和总日志"""
+    """Print to both screen and the master log"""
     print(msg)
     if logfile:
         with open(logfile, "a", encoding="utf-8") as fh:
@@ -79,7 +79,7 @@ def log(msg, logfile=None):
 
 
 def find_genomes(input_dir):
-    """扫描输入文件夹, 返回按文件大小升序排列的 FASTA 列表(小的先跑, 快速暴露问题)"""
+    """Scan the input folder, return the FASTA list sorted ascending by size (small ones first, to expose problems quickly)"""
     genomes = []
     for p in sorted(input_dir.iterdir()):
         if not p.is_file():
@@ -106,13 +106,13 @@ def genome_stem(path):
 
 
 def find_result_json(outdir, stem):
-    """在 antiSMASH 输出目录中定位属于该基因组的结果 json(完成标志)"""
+    """Locate the result json belonging to this genome in the antiSMASH output dir (completion marker)"""
     if not outdir.is_dir():
         return None
     candidate = outdir / f"{stem}.json"
     if candidate.is_file():
         return candidate
-    # 兜底: 任何以 stem 开头的 json
+    # Fallback: any json starting with stem
     for j in outdir.glob("*.json"):
         if j.stem.startswith(stem):
             return j
@@ -120,7 +120,7 @@ def find_result_json(outdir, stem):
 
 
 def fasta_size_mb(path):
-    """直接数 FASTA 碱基数, 返回 Mb(支持 .gz)"""
+    """Count FASTA bases directly, return Mb (supports .gz)"""
     op = gzip.open if str(path).endswith(".gz") else open
     total = 0
     with op(path, "rt") as fh:
@@ -130,9 +130,9 @@ def fasta_size_mb(path):
     return total / 1e6
 
 
-# --------------------------------------------------------- antiSMASH 结果解析
+# --------------------------------------------------------- antiSMASH result parsing
 def _iter_records(data):
-    """兼容 records 为 dict 或 list 的两种 json 结构"""
+    """Handle both json structures where records is a dict or a list"""
     records = data.get("records", {})
     if isinstance(records, dict):
         yield from records.values()
@@ -141,7 +141,7 @@ def _iter_records(data):
 
 
 def _rec_len(rec):
-    """取 record(contig)长度, 兼容 seq 为 dict({data,alphabet})/str 两种形态"""
+    """Get the record (contig) length; handles both seq forms: dict ({data,alphabet})/str"""
     seq = rec.get("seq")
     if isinstance(seq, dict):
         return len(seq.get("data", "") or "")
@@ -151,7 +151,7 @@ def _rec_len(rec):
 
 
 def _iter_regions(rec):
-    """优先从 features(type==region)取 BGC; 没有则回退到 areas(条目本身即 region)"""
+    """Prefer taking BGCs from features (type==region); fall back to areas (entries are themselves regions)"""
     feats = [f for f in rec.get("features", []) if f.get("type") == "region"]
     if feats:
         for feat in feats:
@@ -161,7 +161,7 @@ def _iter_regions(rec):
                 "products": qual.get("product", ["unknown"]),
             }
         return
-    # 回退路径: areas 每个条目就是 region 级对象(新版 antiSMASH JSON)
+    # Fallback path: each areas entry is a region-level object (newer antiSMASH JSON)
     rec_len = _rec_len(rec)
     for area in rec.get("areas", []):
         yield {
@@ -171,8 +171,8 @@ def _iter_regions(rec):
 
 
 def parse_antismash_json(jpath):
-    """从 antiSMASH 结果 json 提取 BGC 统计; 解析失败返回 None
-    (注: genome_size_Mb 此处为占位, 主流程会用 FASTA 重算覆盖)"""
+    """Extract BGC statistics from an antiSMASH result json; return None on parse failure
+    (Note: genome_size_Mb is a placeholder here; the main flow recomputes it from FASTA)"""
     try:
         with open(jpath, encoding="utf-8") as fh:
             data = json.load(fh)
@@ -206,9 +206,9 @@ def parse_antismash_json(jpath):
     }
 
 
-# ------------------------------------------------------- 完整度表(可选输入)
+# ------------------------------------------------------- Completeness table (optional input)
 def load_completeness_table(path):
-    """宽松匹配: 键列 = 含 genome/mag/name/id 的列(否则首列); 值列 = 含 comp 的列"""
+    """Lenient matching: key column = one containing genome/mag/name/id (else first column); value column = one containing comp"""
     mapping = {}
     with open(path, newline="", encoding="utf-8-sig") as fh:
         reader = csv.reader(fh)
@@ -234,7 +234,7 @@ def load_completeness_table(path):
 
 
 def _norm_name(s):
-    """规范化基因组名: 去扩展名/路径/空白, 统一大小写与分隔符"""
+    """Normalize a genome name: strip extension/path/whitespace, unify case and separators"""
     s = s.strip().lower()
     if "/" in s or "\\" in s:
         s = s.replace("\\", "/").rsplit("/", 1)[-1]
@@ -247,7 +247,7 @@ def _norm_name(s):
 
 
 def lookup_completeness(stem, mapping):
-    """精确匹配 -> 规范化匹配(忽略大小写/路径/扩展名/分隔符); 不做子串猜测"""
+    """Exact match -> normalized match (ignoring case/path/extension/separators); no substring guessing"""
     if stem in mapping:
         return mapping[stem]
     target = _norm_name(stem)
@@ -257,52 +257,52 @@ def lookup_completeness(stem, mapping):
     return None
 
 
-# ---------------------------------------------------------------------- 主流程
+# ---------------------------------------------------------------------- Main flow
 def main():
     ap = argparse.ArgumentParser(
-        description="批量运行 antiSMASH, 支持断点续跑与 BGC 结果汇总",
+        description="Batch-run antiSMASH with checkpoint resume and BGC result summary",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter)
     ap.add_argument("-i", "--input", required=True,
-                    help="基因组 FASTA 所在文件夹")
+                    help="folder containing genome FASTA files")
     ap.add_argument("-o", "--output", required=True,
-                    help="antiSMASH 输出根文件夹")
+                    help="antiSMASH output root folder")
     ap.add_argument("-t", "--cpus", type=int, default=8,
-                    help="每个 antiSMASH 任务的线程数")
+                    help="threads per antiSMASH job")
     ap.add_argument("--taxon", default="bacteria",
                     choices=["bacteria", "eukaryota", "fungi"],
-                    help="分类单元")
+                    help="taxon")
     ap.add_argument("--genefinding-tool", default="prodigal",
-                    help="基因预测工具(bacteria 默认 prodigal)")
+                    help="gene prediction tool (bacteria defaults to prodigal)")
     ap.add_argument("--antismash-bin", default="antismash",
-                    help="antiSMASH 可执行文件")
+                    help="antiSMASH executable")
     ap.add_argument("--extra-args", default="",
-                    help='附加给 antiSMASH 的参数(字符串, 如 "--cb-general --fullhmmer")')
+                    help='extra arguments passed to antiSMASH (string, e.g. "--cb-general --fullhmmer")')
     ap.add_argument("--completeness-table", default="",
-                    help="基因组质量表 CSV(含 completeness 列), 用于输出归一化列")
+                    help="genome quality table CSV (with a completeness column), used to output normalized columns")
     args = ap.parse_args()
 
     input_dir = Path(args.input).expanduser()
     output_dir = Path(args.output).expanduser()
     if not input_dir.is_dir():
-        sys.exit(f"[ERROR] 输入文件夹不存在: {input_dir}")
+        sys.exit(f"[ERROR] Input folder does not exist: {input_dir}")
     (output_dir / "logs").mkdir(parents=True, exist_ok=True)
     main_log = output_dir / "batch_antismash.log"
 
     if shutil.which(args.antismash_bin) is None:
-        sys.exit(f"[ERROR] 找不到可执行文件 '{args.antismash_bin}', 请先 conda activate genome_antismash")
+        sys.exit(f"[ERROR] Executable '{args.antismash_bin}' not found; run conda activate genome_antismash first")
     if args.taxon != "bacteria" and args.genefinding_tool == "prodigal":
-        log("[WARN] prodigal 仅适用于细菌; 非细菌请用 --genefinding-tool glimmerhmm/none",
+        log("[WARN] prodigal is bacteria-only; for non-bacteria use --genefinding-tool glimmerhmm/none",
             main_log)
 
     comp_map = {}
     if args.completeness_table:
         comp_map = load_completeness_table(Path(args.completeness_table).expanduser())
-        log(f"[INFO] 已加载完整度表, 共 {len(comp_map)} 条记录", main_log)
+        log(f"[INFO] Completeness table loaded, {len(comp_map)} records in total", main_log)
 
     genomes = find_genomes(input_dir)
     if not genomes:
-        sys.exit(f"[ERROR] {input_dir} 中未找到 FASTA(.fna/.fasta/.fa/.fsa, 可带 .gz)")
-    log(f"[INFO] 找到 {len(genomes)} 个基因组; taxon={args.taxon}, "
+        sys.exit(f"[ERROR] No FASTA found in {input_dir} (.fna/.fasta/.fa/.fsa, optionally .gz)")
+    log(f"[INFO] Found {len(genomes)} genomes; taxon={args.taxon}, "
         f"genefinding={args.genefinding_tool}, cpus={args.cpus}", main_log)
 
     results, failed = {}, []
@@ -312,16 +312,16 @@ def main():
         outdir = output_dir / stem
         rjson = find_result_json(outdir, stem)
 
-        # -------- 断点续跑: 已有可解析的结果 json 则跳过
+        # -------- Checkpoint resume: skip if a parseable result json already exists
         if rjson is not None:
             stats = parse_antismash_json(rjson)
             if stats is not None:
                 results[stem] = stats
-                log(f"[{idx}/{len(genomes)}] [skip] {stem} (已有 {rjson.name})", main_log)
+                log(f"[{idx}/{len(genomes)}] [skip] {stem} (already has {rjson.name})", main_log)
                 continue
-            log(f"[{idx}/{len(genomes)}] [warn] {stem}: 结果 json 无法解析, 将重跑", main_log)
+            log(f"[{idx}/{len(genomes)}] [warn] {stem}: result json unparseable, will re-run", main_log)
 
-        # -------- 运行 antiSMASH
+        # -------- Run antiSMASH
         cmd = [args.antismash_bin,
                "--taxon", args.taxon,
                "--genefinding-tool", args.genefinding_tool,
@@ -337,7 +337,7 @@ def main():
         with open(runlog, "w", encoding="utf-8") as lf:
             ret = subprocess.run(cmd, stdout=lf, stderr=lf).returncode
         dt = (time.time() - t0) / 60
-        log(f"         -> {stem} 完成, 耗时 {dt:.1f} min (exit={ret})", main_log)
+        log(f"         -> {stem} done, took {dt:.1f} min (exit={ret})", main_log)
 
         if ret == 0:
             rjson = find_result_json(outdir, stem)
@@ -345,11 +345,11 @@ def main():
             if stats:
                 results[stem] = stats
             else:
-                failed.append((stem, "antiSMASH 成功但未找到/无法解析结果 json"))
+                failed.append((stem, "antiSMASH succeeded but result json not found/unparseable"))
         else:
-            failed.append((stem, f"antiSMASH 退出码 {ret}, 详情见 logs/{stem}.log"))
+            failed.append((stem, f"antiSMASH exit code {ret}, see logs/{stem}.log for details"))
 
-    # -------- 从 FASTA 重算基因组大小(antiSMASH JSON 的 seq 字段形态随版本变化,不可靠)
+    # -------- Recompute genome sizes from FASTA (the seq field in antiSMASH JSON varies across versions, unreliable)
     size_mb_of = {genome_stem(p): fasta_size_mb(p) for p in genomes}
     for stem, stats in results.items():
         mb = size_mb_of.get(stem, 0)
@@ -357,7 +357,7 @@ def main():
         stats["BGC_per_Mb"] = round(stats["total_BGC"] / mb, 3) if mb else ""
         stats["filtered_BGC_per_Mb"] = round(stats["filtered_BGC"] / mb, 3) if mb else ""
 
-    # -------- 写汇总表
+    # -------- Write summary table
     csv_path = output_dir / "bgc_summary.csv"
     fields = ["genome", "contigs", "genome_size_Mb", "total_BGC", "contig_edge_BGC",
               "filtered_BGC", "BGC_per_Mb", "filtered_BGC_per_Mb",
@@ -379,12 +379,12 @@ def main():
             else:
                 row["completeness"] = row["filtered_BGC_norm_comp"] = ""
             w.writerow({k: row.get(k, "") for k in fields})
-    log(f"\n[INFO] 汇总表已写出: {csv_path}", main_log)
+    log(f"\n[INFO] Summary table written: {csv_path}", main_log)
 
-    # -------- 结束报告
-    log(f"[INFO] 完成 {len(results)}/{len(genomes)} 个基因组", main_log)
+    # -------- Final report
+    log(f"[INFO] Completed {len(results)}/{len(genomes)} genomes", main_log)
     if failed:
-        log(f"[WARN] {len(failed)} 个失败:", main_log)
+        log(f"[WARN] {len(failed)} failures:", main_log)
         for stem, why in failed:
             log(f"    - {stem}: {why}", main_log)
         sys.exit(1)

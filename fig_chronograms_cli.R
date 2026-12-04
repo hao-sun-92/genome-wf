@@ -1,16 +1,16 @@
 #!/usr/bin/env Rscript
-# fig_chronograms_cli.R — 参数化多属版（移植自 1.fig_chronograms.R v7）
-# 多属 MCMCtree 定年树拼板：时间轴比例尺、MAG 加粗 " *"、面板 A/B/C 标号
-# 依赖：ggtree, ggplot2, patchwork, ape, scales
+# fig_chronograms_cli.R — Parameterized multi-genus version (ported from 1.fig_chronograms.R v7)
+# Multi-genus MCMCtree dated-tree panel: time-axis scale bar, MAGs bold " *", panel A/B/C tags
+# Dependencies: ggtree, ggplot2, patchwork, ape, scales
 #
-# 用法：
+# Usage:
 #   Rscript fig_chronograms_cli.R \
 #       --genus-pairs "Photobacterium=E:/.../P_round2_results,..." \
 #       --meta <metadata.tsv> \
-#       [--outdir <输出目录>] [--panel-width 4] [--geom-size 2.4]
+#       [--outdir <output directory>] [--panel-width 4] [--geom-size 2.4]
 suppressMessages({library(ggtree); library(ggplot2); library(patchwork); library(ape); library(scales)})
 
-## ---------- 参数解析 ----------
+## ---------- Argument parsing ----------
 args <- commandArgs(trailingOnly = TRUE)
 get_arg <- function(flag, default = NULL) {
   i <- match(flag, args)
@@ -22,22 +22,22 @@ get_arg <- function(flag, default = NULL) {
 PAIRS  <- get_arg("--genus-pairs")
 META   <- get_arg("--meta")
 OUTDIR <- get_arg("--outdir")
-if (is.null(PAIRS)) stop("需要 --genus-pairs，格式：属名=results目录路径,属名=路径,...")
-if (is.null(META)) stop("需要 --meta 指向 metadata.tsv（含 Abbreviation/Genus/Species name/Revised strain ID/Group 列）")
+if (is.null(PAIRS)) stop("--genus-pairs is required, format: genus=results-dir path,genus=path,...")
+if (is.null(META)) stop("--meta is required and must point to metadata.tsv (with Abbreviation/Genus/Species name/Revised strain ID/Group columns)")
 if (is.null(OUTDIR)) OUTDIR <- file.path(strsplit(PAIRS, ",\\s*")[[1]][1], "90_analysis")
 dir.create(OUTDIR, showWarnings = FALSE, recursive = TRUE)
 
 dirs <- list()
 for (kv in strsplit(PAIRS, ",\\s*")[[1]]) {
   parts <- strsplit(kv, "=", fixed = TRUE)[[1]]
-  if (length(parts) != 2) stop("genus-pairs 项格式错误：", kv)
-  dirs[[trimws(parts[1])]] <- trimws(parts[2])   # 键 = 属名全称（面板标题）
+  if (length(parts) != 2) stop("Malformed genus-pairs entry: ", kv)
+  dirs[[trimws(parts[1])]] <- trimws(parts[2])   # key = full genus name (panel title)
 }
 panel_w  <- as.numeric(get_arg("--panel-width", "4"))
 geom_sz  <- as.numeric(get_arg("--geom-size", "2.4"))
 fig_w    <- panel_w * length(dirs)
 
-## ---------- metadata（与 genus_tree.R 同源） ----------
+## ---------- metadata (same source as genus_tree.R) ----------
 meta <- read.delim(META, stringsAsFactors = FALSE,
                    check.names = FALSE, quote = "\"")
 names(meta)[names(meta) == "Species name"]      <- "Species_name"
@@ -49,7 +49,7 @@ make_figlabel <- function(df) {
   paste0(df$Genus, " ", sp, " ", df$Revised_strain_ID)
 }
 
-## ---------- 自动拟合 xlim（移植自 genus_tree.R） ----------
+## ---------- Auto-fit xlim (ported from genus_tree.R) ----------
 fit_xlim_t <- function(p, labels, geom_size = 2.4, panel_width = 4, extra = 0.04) {
   d  <- max(p$data$x, na.rm = TRUE)
   pt <- geom_size * 2.845
@@ -60,7 +60,7 @@ fit_xlim_t <- function(p, labels, geom_size = 2.4, panel_width = 4, extra = 0.04
   d / (1 - min(w_in / panel_in, 0.9)) + d * extra
 }
 
-## ---------- MCMCtree FigTree.tre 解析 ----------
+## ---------- MCMCtree FigTree.tre parsing ----------
 read_mcmctree_fig <- function(f) {
   txt <- paste(readLines(f, warn = FALSE), collapse = "")
   i1 <- regexpr("\\(", txt); t1 <- substr(txt, i1, nchar(txt))
@@ -102,12 +102,12 @@ read_mcmctree_fig <- function(f) {
   list(tree = tr, hpd = hpd, root_age = root_age)
 }
 
-## ---------- 逐属作图 ----------
+## ---------- Per-genus plotting ----------
 plts <- list(); ntip_max <- 0
 
 for (g in names(dirs)) {
   f   <- Sys.glob(file.path(dirs[[g]], "09_mcmctree", "FigTree.tre"))[1]
-  if (is.na(f)) stop("FigTree.tre 不存在于 ", dirs[[g]])
+  if (is.na(f)) stop("FigTree.tre does not exist in ", dirs[[g]])
   obj <- read_mcmctree_fig(f)
   tr  <- obj$tree
   nt  <- Ntip(tr)
@@ -115,21 +115,21 @@ for (g in names(dirs)) {
               g, nt, nrow(obj$hpd), obj$root_age))
   ntip_max <- max(ntip_max, nt)
 
-  ## metadata 匹配
+  ## metadata matching
   sub_meta <- meta[match(tr$tip.label, meta$Abbreviation), ]
   if (any(is.na(sub_meta$Abbreviation)))
-    stop(g, ": 树中 tip 在 metadata.tsv 无 Abbreviation 匹配：",
+    stop(g, ": the following tips have no Abbreviation match in metadata.tsv: ",
          paste(tr$tip.label[is.na(sub_meta$Abbreviation)], collapse = ", "))
   sub_meta <- sub_meta[, c("Abbreviation", setdiff(names(sub_meta), "Abbreviation"))]
   sub_meta$FigLabel <- make_figlabel(sub_meta)
   if (any(duplicated(sub_meta$FigLabel)))
-    stop(g, ": FigLabel 存在重复，检查 metadata：",
+    stop(g, ": duplicate FigLabel found; check metadata: ",
          paste(sub_meta$FigLabel[duplicated(sub_meta$FigLabel)], collapse = ", "))
   sub_meta$is_mag <- sub_meta$Group == "seagrass MAG"
 
   p <- ggtree(tr, size = 0.6, ladderize = FALSE) %<+% sub_meta
 
-  ## HPD 条 → 树坐标系（节点画在 x = root_age − age）
+  ## HPD bars -> tree coordinates (nodes drawn at x = root_age − age)
   idx <- match(p$data$node, obj$hpd$node)
   p$data$hpd_xmin <- obj$root_age - obj$hpd$hpd_hi[idx]
   p$data$hpd_xmax <- obj$root_age - obj$hpd$hpd_lo[idx]
@@ -137,7 +137,7 @@ for (g in names(dirs)) {
   labs_all <- ifelse(sub_meta$is_mag, paste0(sub_meta$FigLabel, " *"), sub_meta$FigLabel)
   xlim_end <- fit_xlim_t(p, labs_all, geom_size = geom_sz, panel_width = panel_w)
 
-  ## ---------- 时间比例尺（底部；y 范围按比例锁定，多面板位置一致） ----------
+  ## ---------- Time scale bar (bottom; y range locked proportionally, consistent position across panels) ----------
   tb <- scales::pretty_breaks(n = 4)(c(0, obj$root_age))
   tb <- tb[tb >= 0 & tb <= obj$root_age]
   y_span <- nt + 6

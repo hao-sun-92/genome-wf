@@ -1,10 +1,10 @@
-# ---- 私人文件与内部文档（绝不入库）----
+# ---- Private files and internal documents (never committed) ----
 参考文献/
 脚本/
 .workbuddy/
 PROJECT_FRAMEWORK.md
 
-# ---- 运行时产物 ----
+# ---- Runtime artifacts ----
 __pycache__/
 *.pyc
 Rplots.pdf
@@ -15,9 +15,12 @@ test/tiny_dataset/genomes/
 pipeline_run.log
 software_versions.json
 
-# ---- 系统文件 ----
+# ---- System files ----
 Thumbs.db
 .DS_Store
 
-# ---- 在线任务平台运行数据 ----
+# ---- Online task platform runtime data ----
 cloud_platform/data/
+
+# ---- English export layer & local sync tool (local only, never committed) ----
+github_export/

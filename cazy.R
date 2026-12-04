@@ -2,10 +2,10 @@
 ## Comparative CAZy analysis: figures + article table (focal only)
 ## Input : *_CAZy_Summary_Statistics.csv  (5 files)
 ##         *_CAZy_Family_Count_Matrix.csv (5 files)
-##         metadata.tsv                   (需含 Abbreviation / role 列)
+##         metadata.tsv                   (must contain the Abbreviation / role columns)
 ## Output: Fig1A_gene_family_counts.pdf
 ##         Fig1B_GH_vs_GT.pdf
-##         Fig1_Combined.pdf              (A + B, 合并版)
+##         Fig1_Combined.pdf              (A + B, merged version)
 ##         Fig2_CAZy_family_heatmap.pdf
 ##         Table1_CAZy_combined.csv       (focal only, n = 75)
 ## Deps  : tidyverse, pheatmap, ggrepel, patchwork
@@ -18,16 +18,16 @@ library(patchwork)
 
 # ----------------------------------------------------------
 # 0. Focal list from metadata
-#    role = focal 的全库白名单（148 个超集）；
-#    实际筛选在后续 %in% 匹配时发生——白名单里不在
-#    5 份 CSV 中的基因组自然被排除，外群被白名单挡住
+#    The role = focal whitelist over the full set (148-genome superset);
+#    actual filtering happens in later %in% matching — genomes in the whitelist
+#    absent from the 5 CSVs are naturally excluded; outgroups blocked by the whitelist
 # ----------------------------------------------------------
 meta  <- read.delim("metadata.tsv", check.names = FALSE)
 focal <- meta$Abbreviation[meta$role == "focal"]
 
-cat("Focal whitelist n =", length(focal), "\n")   # 预期 148，正常
+cat("Focal whitelist n =", length(focal), "\n")   # expected 148, normal
 
-# 去前缀工具（CSV 行名形如 01_P_gang）
+# Prefix-stripping utility (CSV row names look like 01_P_gang)
 strip_prefix <- function(x) sub("^[0-9]+_", "", x)
 
 # ----------------------------------------------------------
@@ -45,19 +45,19 @@ summary_all <- imap_dfr(sum_files,
                           mutate(dataset = .y)) |>
   mutate(dataset = factor(dataset, names(sum_files)),
          Abbrev  = strip_prefix(Genome)) |>
-  filter(Abbrev %in% focal) |>            # ★ focal 过滤
+  filter(Abbrev %in% focal) |>            # ★ focal filtering
   select(-Abbrev) |>
   arrange(dataset, Genome)
 
-# 自检：各属样本数（关键核对点）
+# Self-check: sample count per genus (key checkpoint)
 stopifnot(nrow(summary_all) == 75)
-cat("\nGenomes per dataset (预期 31/24/9/5/6):\n")
+cat("\nGenomes per dataset (expected 31/24/9/5/6):\n")
 print(table(summary_all$dataset))
 
 # ----------------------------------------------------------
 # 2. Load & merge family count matrices (focal only)
-#    ★ 过滤必须在构建矩阵前完成，否则跨数据集外群重名
-#      会导致 pivot_wider 隐式合并
+#    ★ Filtering must be done before building the matrix, otherwise duplicate
+#      outgroup names across datasets would cause implicit merging in pivot_wider
 # ----------------------------------------------------------
 fam_files <- c(
   "Photobacterium" = "Photobacterium_CAZy_Family_Count_Matrix.csv",
@@ -73,10 +73,10 @@ fam_all <- imap_dfr(fam_files,
                                    values_to = "Count") |>
                       mutate(dataset = .y,
                              Abbrev  = strip_prefix(Genome))) |>
-  filter(Abbrev %in% focal) |>            # ★ focal 过滤
+  filter(Abbrev %in% focal) |>            # ★ focal filtering
   select(-Abbrev)
 
-# 自检：确认无跨数据集重名行
+# Self-check: confirm no duplicate names across datasets
 stopifnot(!any(duplicated(unique(fam_all$Genome))))
 
 fam_mat <- fam_all |>
@@ -104,7 +104,7 @@ ggsave("Fig1A_gene_family_counts.pdf", p1a,
 
 # ----------------------------------------------------------
 # 4. Figure 1B — GH vs GT scatter (two strategies)
-#    标签名单已剔除外群 E_sedi，并补充属内关键菌株
+#    The label list excludes the outgroup E_sedi and adds key strains within genera
 # ----------------------------------------------------------
 label_ids <- c("JAB_4065", "GCA_7625", "P_phos", "P_9205",
                "P_aqui", "P_kish", "JAB_1055")
@@ -129,13 +129,13 @@ p1b <- summary_all |>
 ggsave("Fig1B_GH_vs_GT.pdf", p1b, width = 6, height = 7)
 
 # ----------------------------------------------------------
-# 4b. Figure 1 合并版 = A + B
-#     共享 dataset 图例；A/B 角标由 patchwork 自动添加
+# 4b. Figure 1 merged version = A + B
+#     Shared dataset legend; A/B tags added automatically by patchwork
 # ----------------------------------------------------------
 p1 <- (p1a + p1b) +
-  plot_layout(guides = "collect",     # 两图图例合并为一个
-              widths  = c(2.2, 1)) +  # A 图 75 个基因组较宽
-  plot_annotation(tag_levels = "a")   # 自动角标 A / B
+  plot_layout(guides = "collect",     # merge the legends of the two plots into one
+              widths  = c(2.2, 1)) +  # plot A with 75 genomes is wider
+  plot_annotation(tag_levels = "a")   # automatic A / B tags
 
 ggsave("Fig1_Combined.pdf", p1,
        width = 13, height = 5.5)
@@ -163,8 +163,8 @@ pheatmap(fam_mat[ord, keep],
 
 # ----------------------------------------------------------
 # 6. Table 1 — combined article table (focal only, CSV export)
-#    ★ GH:GT 为池化比值 sum(GH)/sum(GT)
-#      （逐基因组均值 mean(GH/GT) 对 GT 小的基因组不稳定）
+#    ★ GH:GT is the pooled ratio sum(GH)/sum(GT)
+#      (the per-genome mean mean(GH/GT) is unstable for genomes with small GT)
 # ----------------------------------------------------------
 key_fams <- c("GH13", "CBM48", "GH31", "AA10", "GH18", "GH20",
               "CBM73", "GH3", "GH5", "GH51", "PL8", "PL13")
@@ -195,26 +195,26 @@ sum_tab <- summary_all |>
                                min(CAZy_Annotated_Genes),
                                max(CAZy_Annotated_Genes)),
     `GH:GT ratio`    = sprintf("%.2f",
-                               sum(Class_GH) / sum(Class_GT)),  # ★ 池化
+                               sum(Class_GH) / sum(Class_GT)),  # ★ pooled
     .groups = "drop") |>
-  mutate(across(-dataset, as.character)) |>      # ★ 统一为字符型
+  mutate(across(-dataset, as.character)) |>      # ★ unify to character type
   pivot_longer(-dataset, names_to = "Family", values_to = "value") |>
   pivot_wider(names_from = dataset, values_from = value) |>
-  rename(B = Family)          # 与 fam_tab 对齐列名
+  rename(B = Family)          # align column names with fam_tab
 
 table1 <- bind_rows(sum_tab, fam_tab)
 write_csv(table1, "Table1_CAZy_combined.csv")
 
 # ----------------------------------------------------------
-# 7. 终端核对输出（与正文数值对照用）
+# 7. Terminal cross-check output (for comparison with main-text numbers)
 # ----------------------------------------------------------
-cat("\n=== Pooled GH:GT ratio per dataset\n    (预期 1.34 / 0.53 / 0.56 / 1.44 / 0.44) ===\n")
+cat("\n=== Pooled GH:GT ratio per dataset\n    (expected 1.34 / 0.53 / 0.56 / 1.44 / 0.44) ===\n")
 summary_all |>
   group_by(dataset) |>
   summarise(ratio = round(sum(Class_GH) / sum(Class_GT), 2)) |>
   print()
 
-cat("\n=== Chitin module (AA10 + GH18 共有基因组数)\n    (预期 23/31, 0/24, 0/9, 0/5, 0/6) ===\n")
+cat("\n=== Chitin module (number of genomes with both AA10 + GH18)\n    (expected 23/31, 0/24, 0/9, 0/5, 0/6) ===\n")
 summary_all |>
   select(Genome, dataset) |>
   left_join(

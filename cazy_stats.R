@@ -1,7 +1,7 @@
 # ============================================================
-# cazy_plots.R -- CAZy 模块绘图 (主图 + 补充图)
-# 输入: results/analysis_and_plot/cazy_stats/ 下四个 csv
-# 输出: Figs/cazy_main.pdf/.png, Figs/cazy_S_contribution.pdf/.png
+# cazy_plots.R -- CAZy module plotting (main figure + supplementary figure)
+# Input: four csv files under results/analysis_and_plot/cazy_stats/
+# Output: Figs/cazy_main.pdf/.png, Figs/cazy_S_contribution.pdf/.png
 # ============================================================
 library(tidyverse)
 library(cowplot)
@@ -14,13 +14,13 @@ STHEME <- theme_bw(base_size = 11) +
         legend.position  = "none")
 COL_SG <- "#E69F00"; COL_REF <- "#4DAF4A"; COL_NA <- "grey55"
 
-# ---------- 0) 读取 ----------
+# ---------- 0) Read ----------
 enr    <- read_csv("results/analysis_and_plot/cazy_stats/cazy_enrichment.csv")
 rich   <- read_csv("results/analysis_and_plot/cazy_stats/cazy_richness.csv")
 contrib<- read_csv("results/analysis_and_plot/cazy_stats/ref_side_genus_contribution.csv")
 bygen  <- read_csv("results/analysis_and_plot/cazy_stats/cazy_enrichment_by_genus.csv")
 
-# ---------- 1) 家族功能注释 (只标讲故事的, 其余归 other) ----------
+# ---------- 1) Family functional annotation (only label the storytelling ones, the rest go to other) ----------
 fam_note <- c(
   GT5 = "Starch/glycogen synthase",   GT35 = "Glycogen phosphorylase",
   GH77= "4-alpha-glucanotransferase", CBM48= "Starch-binding module",
@@ -40,14 +40,14 @@ fam_mod <- c(
   CBM5="Chitin/crystalline", CBM73="Chitin/crystalline", GH102="Chitin/crystalline",
   GH94="Other", GH63="Other", GH8="Other", PL8="Other", GH31="Other", GT1="Other")
 
-# 判断"是否 Photobacterium-driven" (参考侧阳性 >90% 来自该属)
+# Determine "whether Photobacterium-driven" (>90% of reference-side positives come from that genus)
 pb_driven <- contrib %>%
   filter(genus == "Photobacterium") %>%
   group_by(family) %>% summarise(share = sum(share)) %>%
   filter(share > 0.9) %>% pull(family)
 
 # ============================================================
-# Panel A -- 富集 lollipop (FDR<0.15 的家族, 按 diff 排序)
+# Panel A -- enrichment lollipop (families with FDR<0.15, sorted by diff)
 # ============================================================
 dA <- enr %>%
   filter(p_adj < 0.15) %>%
@@ -78,7 +78,7 @@ pA <- ggplot(dA, aes(diff, family, colour = direction, shape = sig)) +
   STHEME
 
 # ============================================================
-# Panel B -- 丰富度 ~ 基因组大小散点 (解释丰富度差异)
+# Panel B -- richness ~ genome size scatter (explains the richness difference)
 # ============================================================
 dB <- rich %>%
   mutate(group = recode(group, seagrass_MAG = "Seagrass MAG", ref = "Reference")) %>%
@@ -99,7 +99,7 @@ pB <- ggplot(dB, aes(genome_size_Mb, cazy_richness, colour = group, fill = group
   theme_bw(base_size = 11) + theme(panel.grid.minor = element_blank())
 
 # ============================================================
-# Panel C -- 淀粉模块属内方向 (家族 x 属, sg vs ref 携带率)
+# Panel C -- starch module within-genus direction (family x genus, sg vs ref carrier rates)
 # ============================================================
 starch <- c("GT5","GT35","GH77","CBM48","GH81" = "GT81","GH13","GH6","GH57")
 dC <- bygen %>%
@@ -123,7 +123,7 @@ pC <- ggplot(dC, aes(sg_rate, ref_rate, colour = p < 0.05)) +
   STHEME + theme(legend.position = c(.8, .12))
 
 # ============================================================
-# Panel D -- 参考侧属贡献堆叠 (显著家族)
+# Panel D -- reference-side genus contribution stacking (significant families)
 # ============================================================
 dD <- contrib %>%
   semi_join(enr %>% filter(p_adj < 0.05), by = "family") %>%
@@ -142,7 +142,7 @@ pD <- ggplot(dD, aes(family, share, fill = genus_lab)) +
   STHEME + theme(legend.position = "top")
 
 # ============================================================
-# 拼图输出
+# Assembled figure output
 # ============================================================
 fig <- (pA | pB) / (pC | pD) +
   plot_annotation(tag_levels = NULL) &
@@ -150,17 +150,17 @@ fig <- (pA | pB) / (pC | pD) +
 ggsave("Figs/cazy_main.pdf", fig, width = 11, height = 8.5)
 ggsave("Figs/cazy_main.png", fig, width = 11, height = 8.5, dpi = 300)
 
-# ---------- 补充图: 全部75家族 heatmap (top var + 模块注释) ----------
+# ---------- Supplementary figure: heatmap of all 75 families (top var + module annotation) ----------
 mat <- read_csv("results/analysis_and_plot/functional/eggnog_cazy_presence_absence.csv") %>%
   rename(genome = 1)
-key <- rich %>% mutate(genome = rownames(rich))  # rich 已含 genus/group
+key <- rich %>% mutate(genome = rownames(rich))  # rich already contains genus/group
 mt  <- mat %>%
   pivot_longer(-genome, names_to = "family", values_to = "present") %>%
   inner_join(rich %>% select(genome, genus, group), by = "genome") %>%
   filter(group != "outgroup") %>%
   mutate(group = recode(group, seagrass_MAG = "Seagrass", ref = "Reference"),
          group = factor(group, c("Seagrass","Reference")))
-# 只画 FDR<0.15 的家族, 基因组按 group+属排序
+# Only plot families with FDR<0.15; genomes sorted by group+genus
 fams <- enr %>% filter(p_adj < 0.15) %>% pull(family)
 ord_g <- mt %>% distinct(genome, group, genus) %>%
   arrange(group, genus) %>% mutate(.id = row_number())
@@ -180,4 +180,4 @@ pS <- mt %>% filter(family %in% fams) %>%
 ggsave("Figs/cazy_S_heatmap.pdf", pS, width = 10, height = 5.5)
 ggsave("Figs/cazy_S_heatmap.png", pS, width = 10, height = 5.5, dpi = 300)
 
-cat("完成 -> Figs/cazy_main.pdf|.png, Figs/cazy_S_heatmap.pdf|.png\n")
+cat("Done -> Figs/cazy_main.pdf|.png, Figs/cazy_S_heatmap.pdf|.png\n")

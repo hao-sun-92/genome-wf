@@ -1,9 +1,10 @@
 Genome,Is_Rep
-# 用途: 指定 CAFE5/BAMM 使用的代表基因组（--metadata 参数）
-# Is_Rep=1 代表基因组，参与 CAFE5/BAMM 分析
-# Is_Rep=0 非代表基因组，仅用于建树展示，CAFE5/BAMM 前会被剪枝
-# 未列出的基因组默认视为代表基因组；仅做分化时间分析（不含 CAFE5）时无需提供此文件
-# Genome 列填写基因组文件名（去扩展名），须与 genomes/ 目录中的文件对应
+# Purpose: specify the representative genomes used by CAFE5/BAMM (--metadata argument)
+# Is_Rep=1  representative genome, included in the CAFE5/BAMM analysis
+# Is_Rep=0  non-representative genome, used only for tree display; pruned before CAFE5/BAMM
+# Genomes not listed default to representative genomes; this file is not required for
+# divergence-time-only analyses (without CAFE5)
+# The Genome column holds genome file names (without extension) matching files in the genomes/ directory
 SYN1,1
 SYN2,1
 SYN3,1

@@ -90,7 +90,7 @@ bash test/run_smoke_test.sh full   # 完整跑到 IQ-TREE 建树
 ├── envs/                   # 5 个 conda 环境定义 (genome_wf/ov/egg/rgi/antismash)
 ├── templates/              # 输入文件模板（校准/外群、代表基因组）
 ├── cloud_platform/         # 在线多用户任务平台（FastAPI 服务端 + Worker 执行端 + 网页）
-├── setup/                  # 安装自检、数据库下载、版本清单
+├── setup/                  # 安装自检、数据库下载、版本清单、代谢基因集配置 (metabolism_gene_sets.json)
 ├── test/                   # 合成数据冒烟测试
 └── webapp/                 # Streamlit 网页平台
 ```

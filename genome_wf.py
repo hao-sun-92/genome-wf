@@ -82,9 +82,9 @@
 #      3   ANI/AAI               41  代谢通路热图 + COG 统计
 #      4   EggNOG 注释           42  CAZy 分析
 #      5   RGI 耐药基因          43  KEGG 分析
-#      12  GC 含量报告           44 antiSMASH 注释
-#                                55  CARD 可视化
-#                                65  UpSet 图
+#      7   MAFFT 比对            44  antiSMASH 注释
+#      8   IQ-TREE 建树          55  CARD 可视化
+#      12  GC 含量报告           65  UpSet 图
 #      91  MCMCtree 收敛诊断     (需先完成 Step 9)
 #      92  MCMCtree 先验敏感性   (需先完成 Step 9)
 #      93  近似似然稳定性分析    (需先完成 Step 9)
@@ -166,6 +166,7 @@ import shlex
 import json
 import time
 import uuid
+import tempfile
 
 _CORE_LIBS_AVAILABLE = True
 _MISSING_LIB_NAME = ""
@@ -1190,7 +1191,7 @@ def run_mcmctree_convergence(mcmctree_dir, seq_file, tree_file, calibrations, ou
 
             info(f"运行独立链 {i}/{n_chains} (seed={seeds[i-1]})...")
             exe = "mamba" if shutil.which("mamba") else "conda"
-            cmd = f"cd {chain_dir} && {exe} run -n genome_wf mcmctree mcmctree.ctl"
+            cmd = f"cd {shlex.quote(chain_dir)} && {exe} run -n genome_wf mcmctree mcmctree.ctl"
             run_cmd(cmd, f"MCMCtree_Conv_Chain_{i}")
 
         # 解析 mcmc.txt
@@ -1374,7 +1375,7 @@ def run_mcmctree_prior_sensitivity(mcmctree_dir, seq_file, tree_file, calibratio
             
             info(f"运行先验测试: {name} (rgene={rgene}, sigma2={sigma2})...")
             exe = "mamba" if shutil.which("mamba") else "conda"
-            cmd = f"cd {test_dir} && {exe} run -n genome_wf mcmctree mcmctree.ctl"
+            cmd = f"cd {shlex.quote(test_dir)} && {exe} run -n genome_wf mcmctree mcmctree.ctl"
             run_cmd(cmd, f"MCMCtree_Prior_{name}")
 
         if os.path.exists(mcmc_file):
@@ -1673,831 +1674,32 @@ cat(" ✔ 分子速率树已保存\\n")
         fail("R 绘图失败")
         if result.stderr:
             info(result.stderr)
-                
 # ==============================================================================
-# ===================== 碳/氮/硫代谢基因集定义 ================================
+# ============ 代谢基因集与 KEGG/CAZy/BRITE 配置数据（外置 JSON）===============
 # ==============================================================================
-METABOLISM_KO_GENES = {
-    # ======================== 碳代谢 Carbon ========================
-    "Carbon": {
-        "Glycolysis_gluconeogenesis": [
-            "K00134", "K00150", "K00844", "K00845", "K00850", "K00873", "K00886", "K00918",
-            "K00927", "K01086", "K01596", "K01610", "K01622", "K01623", "K01624", "K01689",
-            "K01803", "K01810", "K01834", "K02446", "K03841", "K04041", "K06859", "K08074",
-            "K11389", "K11532", "K11645", "K12406", "K12407", "K13810", "K15633", "K15634",
-            "K15635", "K15916", "K16305", "K16306", "K16370", "K21071", "K24182", "K25026",
-            "K27394", "K28849"
-        ],
-        "citrate_cycle": [
-            "K00024", "K00025", "K00026", "K00030", "K00031", "K00116", "K00164", "K00174",
-            "K00175", "K00176", "K00177", "K00234", "K00235", "K00236", "K00237", "K00239",
-            "K00240", "K00241", "K00242", "K00244", "K00245", "K00246", "K00247", "K00382",
-            "K00658", "K01616", "K01647", "K01659", "K01676", "K01677", "K01678", "K01679",
-            "K01681", "K01682", "K01899", "K01900", "K01902", "K01903", "K05942", "K18118",
-            "K18859", "K18860", "K25801", "K27802"
-        ],
-        "Pentose_phosphate_pathway": [
-            "K00033", "K00036", "K00615", "K00616", "K01057", "K01783", "K01807", "K01808",
-            "K01810", "K06859", "K07404", "K13810", "K13937", "K15916", "K19243"
-        ],
-        "Pentose_and_glucuronate_interconversions": [
-            "K00002", "K00008", "K00012", "K00040", "K00041", "K00699", "K00854", "K00874",
-            "K01195", "K01625", "K01685", "K01686", "K01812", "K03331", "K08323", "K13247",
-            "K14756", "K16849", "K16850", "K17463", "K28954"
-        ],
-        "Fructose_and_mannose_metabolism": [
-            "K00225", "K00844", "K00966", "K00971", "K01711", "K01809", "K01840", "K02377",
-            "K10046", "K10047", "K14190", "K15778", "K15856", "K15916", "K16011", "K16881",
-            "K17497", "K17744", "K22252", "K28465"
-        ],
-        "Galactose_metabolism": [
-            "K00849", "K00965", "K01784", "K01785"
-        ],
-        "Ascorbate_and_aldarate_metabolism": [
-            "K00002", "K00012", "K00103", "K00225", "K00699", "K00963", "K00966", "K01053",
-            "K01195", "K01809", "K02821", "K02822", "K03077", "K03078", "K03079", "K03475",
-            "K03476", "K10046", "K10047", "K14190", "K17497", "K17744"
-        ],
-        "Starch_and_sucrose_metabolism": [
-            "K00688", "K00693", "K00700", "K00703", "K00705", "K00750", "K00963", "K00975",
-            "K01196", "K01200", "K01214", "K01236", "K01835", "K02438", "K06044", "K13679",
-            "K15778", "K15779", "K16149", "K16150", "K16153", "K20812", "K22451"
-        ],
-        "Inositol_phosphate_metabolism": [
-            "K00888", "K00889", "K00911", "K00913", "K00915", "K01092", "K01106", "K01107",
-            "K01109", "K01116", "K01765", "K05857", "K05858", "K05859", "K05860", "K05861",
-            "K10572", "K13711", "K13712", "K19801"
-        ],
-        "Pyruvate_metabolism": [
-            "K00161", "K00162", "K00163", "K00169", "K00170", "K00171", "K00172", "K00189",
-            "K00382", "K00627", "K03737", "K13997", "K21682", "K28726", "K28727", "K28728",
-            "K28729"
-        ],
-        "Glyoxylate_and_dicarboxylate_metabolism": [
-            "K00023", "K00024", "K00025", "K00026", "K00031", "K00261", "K00626", "K01637",
-            "K01638", "K01647", "K01659", "K01681", "K01682", "K01846", "K01847", "K01965",
-            "K01966", "K04835", "K05606", "K08691", "K14446", "K14447", "K14448", "K14449",
-            "K14451", "K17865", "K19268", "K19280", "K19281", "K19282", "K27802"
-        ],
-        "Propanoate_metabolism": [
-            "K00024", "K00116", "K00140", "K00232", "K00239", "K00240", "K00241", "K00242",
-            "K00244", "K00245", "K00246", "K00247", "K00248", "K01637", "K01659", "K01676",
-            "K01677", "K01678", "K01679", "K01682", "K01720", "K01847", "K01848", "K01849",
-            "K01964", "K01965", "K01966", "K03417", "K05605", "K05606", "K07511", "K09788",
-            "K11263", "K14729", "K15036", "K15037", "K18472", "K18859", "K18860", "K19312",
-            "K20455", "K22568", "K23146", "K27094", "K27095", "K27802"
-        ],
-        "Butanoate_metabolism": [
-            "K00019", "K00135", "K00139", "K00626", "K00823", "K01574", "K01580", "K01640",
-            "K01641", "K07250", "K13524", "K16871", "K17761"
-        ],
-        "C5_Branched_dibasic_acid_metabolism": [
-            "K00052", "K01703", "K01704", "K09011"
-        ],
-        "Sulfoquinovose_metabolism": [
-            "K01671", "K08318", "K18478", "K18479", "K25985", "K26057", "K26058", "K28631",
-            "K28632", "K28633", "K28634", "K28635", "K28637", "K28644", "K28645", "K28646",
-            "K28652"
-        ],
-    },
+# 数据文件: setup/metabolism_gene_sets.json
+# 包含: METABOLISM_KO_GENES（碳/氮/硫代谢基因集）、CAZY_CLASS_MAP、
+#       CAZY_CLASS_COLORS、KEGG_PATHWAY_RAW（Pathway 层级原文）、
+#       BRITE_LEVEL1_MAP、KEGG_LEVEL1_COLORS、BRITE_COLORS
+# 修改基因集或配色时直接编辑 JSON，无需改动本文件。
 
-    # ======================== 氮代谢 Nitrogen ========================
-    "Nitrogen": {
-        "Dissimilatory_nitrate_reduction": [
-            "K00362", "K00363", "K00370", "K00371", "K00374", "K02567", "K02568", "K03385",
-            "K15876"
-        ],
-        "Assimilatory_nitrate_reduction": [
-            "K00360", "K00361", "K00366", "K00367", "K00372", "K10534", "K17877", "K26138",
-            "K26139"
-        ],
-        "Denitrification": [
-            "K00368", "K00370", "K00371", "K00374", "K00376", "K02305", "K02567", "K02568",
-            "K04561", "K15864"
-        ],
-        "Nitrogen_fixation": [
-            "K00531", "K02586", "K02588", "K02591", "K22896", "K22897", "K22898", "K22899"
-        ],
-        "Nitrification": [
-            "K10535", "K10945", "K10946", "K28504"
-        ],
-        "Anammox": [
-            "K00368", "K15864", "K20932", "K20933", "K20934", "K20935"
-        ],
-    },
+def _load_metabolism_data():
+    """加载外置数据文件；缺失时给出明确指引。"""
+    data_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "setup", "metabolism_gene_sets.json")
+    if not os.path.exists(data_path):
+        sys.exit("[错误] 缺少数据文件 %s\n       请从完整仓库获取该文件后重试。" % data_path)
+    with open(data_path, "r", encoding="utf-8") as f:
+        return json.load(f)
 
-    # ======================== 硫代谢 Sulfur ========================
-    "Sulfur": {
-        "Assimilatory_sulfate_reduction": [
-            "K00380", "K00381", "K00390", "K00392", "K00860", "K00955", "K00956", "K00957",
-            "K00958"
-        ],
-        "Dissimilatory_sulfate_reduction": [
-            "K00394", "K00395", "K00958", "K11180", "K11181", "K27187", "K27188", "K27189",
-            "K27190", "K27191", "K27196"
-        ],
-        "SOX_system": [
-            "K17222", "K17223", "K17224", "K17225", "K17226", "K17227", "K22622"
-        ],
-        "S4I_pathway": [
-            "K05908", "K16936", "K16937", "K19713", "K27925"
-        ],
-        "Sulfur_reduction": [
-            "K17219", "K17220", "K17221", "K18367"
-        ],
-        "Sulfide_oxidation": [
-            "K17229", "K17230"
-        ],
-    },
-}
-        
-# ==============================================================================
-# =================== CAZy 碳水化合物活性酶类别定义 ============================
-# ==============================================================================
-CAZY_CLASS_MAP = {
-    "GH":  "Glycoside Hydrolases",
-    "GT":  "Glycosyl Transferases",
-    "PL":  "Polysaccharide Lyases",
-    "CE":  "Carbohydrate Esterases",
-    "AA":  "Auxiliary Activities",
-    "CBM": "Carbohydrate-Binding Modules",
-}
+_METABOLISM_DATA = _load_metabolism_data()
+METABOLISM_KO_GENES = _METABOLISM_DATA["METABOLISM_KO_GENES"]
+CAZY_CLASS_MAP = _METABOLISM_DATA["CAZY_CLASS_MAP"]
+CAZY_CLASS_COLORS = _METABOLISM_DATA["CAZY_CLASS_COLORS"]
+_KEGG_PATHWAY_RAW = _METABOLISM_DATA["KEGG_PATHWAY_RAW"]
+KEGG_LEVEL1_COLORS = _METABOLISM_DATA["KEGG_LEVEL1_COLORS"]
+BRITE_LEVEL1_MAP = _METABOLISM_DATA["BRITE_LEVEL1_MAP"]
+BRITE_COLORS = _METABOLISM_DATA["BRITE_COLORS"]
 
-CAZY_CLASS_COLORS = {
-    "GH":  "#E64B35",
-    "GT":  "#4DBBD5",
-    "PL":  "#00A087",
-    "CE":  "#F39B7F",
-    "AA":  "#8491B4",
-    "CBM": "#FEC44F",
-}
-
-# ==============================================================================
-# ============ KEGG Pathway 完整层级分类（自动解析器）==========================
-# ==============================================================================
-# 数据来源: https://www.genome.jp/kegg/pathway.html
-#
-# 层级结构:
-#   Level 1 (7类):  Metabolism, Genetic Information Processing,
-#                   Environmental Information Processing, Cellular Processes,
-#                   Organismal Systems, Human Diseases, Drug Development
-#   Level 2 (60类): Carbohydrate metabolism, Signal transduction, Immune system, ...
-#
-# 最终字典格式: KEGG_PATHWAY_HIERARCHY["00540"] = ("Metabolism", "Glycan biosynthesis and metabolism", "Lipopolysaccharide biosynthesis")
-
-_KEGG_PATHWAY_RAW = """
-1. Metabolism
-1.0 Global and overview maps
-01100 Metabolic pathways
-01110 Biosynthesis of secondary metabolites
-01120 Microbial metabolism in diverse environments
-01200 Carbon metabolism
-01210 2-Oxocarboxylic acid metabolism
-01212 Fatty acid metabolism
-01230 Biosynthesis of amino acids
-01232 Nucleotide metabolism
-01250 Biosynthesis of nucleotide sugars
-01240 Biosynthesis of cofactors
-01220 Degradation of aromatic compounds
-01310 Nitrogen cycle
-01320 Sulfur cycle
-1.1 Carbohydrate metabolism
-00010 Glycolysis / Gluconeogenesis
-00020 Citrate cycle (TCA cycle)
-00030 Pentose phosphate pathway
-00040 Pentose and glucuronate interconversions
-00051 Fructose and mannose metabolism
-00052 Galactose metabolism
-00053 Ascorbate and aldarate metabolism
-00500 Starch and sucrose metabolism
-00620 Pyruvate metabolism
-00630 Glyoxylate and dicarboxylate metabolism
-00640 Propanoate metabolism
-00650 Butanoate metabolism
-00660 C5-Branched dibasic acid metabolism
-00562 Inositol phosphate metabolism
-00566 Sulfoquinovose metabolism
-1.2 Energy metabolism
-00190 Oxidative phosphorylation
-00195 Photosynthesis
-00196 Photosynthesis - antenna proteins
-00710 Carbon fixation by Calvin cycle
-00720 Other carbon fixation pathways
-00680 Methane metabolism
-00910 Nitrogen metabolism
-00920 Sulfur metabolism
-1.3 Lipid metabolism
-00061 Fatty acid biosynthesis
-00062 Fatty acid elongation
-00071 Fatty acid degradation
-00073 Cutin, suberine and wax biosynthesis
-00074 Mycolic acid biosynthesis
-00100 Steroid biosynthesis
-00120 Primary bile acid biosynthesis
-00121 Secondary bile acid biosynthesis
-00140 Steroid hormone biosynthesis
-00561 Glycerolipid metabolism
-00564 Glycerophospholipid metabolism
-00565 Ether lipid metabolism
-00600 Sphingolipid metabolism
-00590 Arachidonic acid metabolism
-00591 Linoleic acid metabolism
-00592 alpha-Linolenic acid metabolism
-01040 Biosynthesis of unsaturated fatty acids
-1.4 Nucleotide metabolism
-00230 Purine metabolism
-00240 Pyrimidine metabolism
-1.5 Amino acid metabolism
-00250 Alanine, aspartate and glutamate metabolism
-00260 Glycine, serine and threonine metabolism
-00270 Cysteine and methionine metabolism
-00280 Valine, leucine and isoleucine degradation
-00290 Valine, leucine and isoleucine biosynthesis
-00300 Lysine biosynthesis
-00310 Lysine degradation
-00220 Arginine biosynthesis
-00330 Arginine and proline metabolism
-00340 Histidine metabolism
-00350 Tyrosine metabolism
-00360 Phenylalanine metabolism
-00380 Tryptophan metabolism
-00400 Phenylalanine, tyrosine and tryptophan biosynthesis
-1.6 Metabolism of other amino acids
-00410 beta-Alanine metabolism
-00430 Taurine and hypotaurine metabolism
-00440 Phosphonate and phosphinate metabolism
-00450 Selenocompound metabolism
-00460 Cyanoamino acid metabolism
-00470 D-Amino acid metabolism
-00480 Glutathione metabolism
-1.7 Glycan biosynthesis and metabolism
-00520 Amino sugar and nucleotide sugar metabolism
-00541 Biosynthesis of various nucleotide sugars
-00510 N-Glycan biosynthesis
-00513 Various types of N-glycan biosynthesis
-00512 Mucin type O-glycan biosynthesis
-00515 Mannose type O-glycan biosynthesis
-00514 Other types of O-glycan biosynthesis
-00532 Glycosaminoglycan biosynthesis - chondroitin sulfate / dermatan sulfate
-00534 Glycosaminoglycan biosynthesis - heparan sulfate / heparin
-00533 Glycosaminoglycan biosynthesis - keratan sulfate
-00531 Glycosaminoglycan degradation
-00563 Glycosylphosphatidylinositol (GPI)-anchor biosynthesis
-00601 Glycosphingolipid biosynthesis - lacto and neolacto series
-00603 Glycosphingolipid biosynthesis - globo and isoglobo series
-00604 Glycosphingolipid biosynthesis - ganglio series
-00511 Other glycan degradation
-00540 Lipopolysaccharide biosynthesis
-00542 O-Antigen repeat unit biosynthesis
-00550 Peptidoglycan biosynthesis
-00552 Teichoic acid biosynthesis
-00571 Lipoarabinomannan (LAM) biosynthesis
-00572 Arabinogalactan biosynthesis - Mycobacterium
-00543 Exopolysaccharide biosynthesis
-1.8 Metabolism of cofactors and vitamins
-00730 Thiamine metabolism
-00740 Riboflavin metabolism
-00750 Vitamin B6 metabolism
-00760 Nicotinate and nicotinamide metabolism
-00770 Pantothenate and CoA biosynthesis
-00780 Biotin metabolism
-00785 Lipoic acid metabolism
-00790 Folate biosynthesis
-00670 One carbon pool by folate
-00830 Retinol metabolism
-00860 Porphyrin metabolism
-00130 Ubiquinone and other terpenoid-quinone biosynthesis
-1.9 Metabolism of terpenoids and polyketides
-00900 Terpenoid backbone biosynthesis
-00902 Monoterpenoid biosynthesis
-00909 Sesquiterpenoid and triterpenoid biosynthesis
-00904 Diterpenoid biosynthesis
-00906 Carotenoid biosynthesis
-00905 Brassinosteroid biosynthesis
-00981 Insect hormone biosynthesis
-00908 Zeatin biosynthesis
-00903 Limonene degradation
-00907 Pinene, camphor and geraniol degradation
-01052 Type I polyketide structures
-00522 Biosynthesis of 12-, 14- and 16-membered macrolides
-01051 Biosynthesis of ansamycins
-01059 Biosynthesis of enediyne antibiotics
-01056 Biosynthesis of type II polyketide backbone
-01057 Biosynthesis of type II polyketide products
-00253 Tetracycline biosynthesis
-00523 Polyketide sugar unit biosynthesis
-01054 Nonribosomal peptide structures
-01053 Biosynthesis of siderophore group nonribosomal peptides
-01055 Biosynthesis of vancomycin group antibiotics
-1.10 Biosynthesis of other secondary metabolites
-00940 Phenylpropanoid biosynthesis
-00945 Stilbenoid, diarylheptanoid and gingerol biosynthesis
-00941 Flavonoid biosynthesis
-00944 Flavone and flavonol biosynthesis
-00942 Anthocyanin biosynthesis
-00943 Isoflavonoid biosynthesis
-00946 Degradation of flavonoids
-00901 Indole alkaloid biosynthesis
-00403 Indole diterpene alkaloid biosynthesis
-00950 Isoquinoline alkaloid biosynthesis
-00960 Tropane, piperidine and pyridine alkaloid biosynthesis
-00996 Biosynthesis of various alkaloids
-00232 Caffeine metabolism
-00965 Betalain biosynthesis
-00966 Glucosinolate biosynthesis
-00402 Benzoxazinoid biosynthesis
-00311 Penicillin and cephalosporin biosynthesis
-00332 Carbapenem biosynthesis
-00261 Monobactam biosynthesis
-00331 Clavulanic acid biosynthesis
-00521 Streptomycin biosynthesis
-00524 Neomycin, kanamycin and gentamicin biosynthesis
-00525 Acarbose and validamycin biosynthesis
-00401 Novobiocin biosynthesis
-00404 Staurosporine biosynthesis
-00405 Phenazine biosynthesis
-00333 Prodigiosin biosynthesis
-00254 Aflatoxin biosynthesis
-00975 Biosynthesis of various siderophores
-00998 Biosynthesis of various antibiotics
-00999 Biosynthesis of various plant secondary metabolites
-00997 Biosynthesis of various other secondary metabolites
-1.11 Xenobiotics biodegradation and metabolism
-00362 Benzoate degradation
-00627 Aminobenzoate degradation
-00364 Fluorobenzoate degradation
-00625 Chloroalkane and chloroalkene degradation
-00361 Chlorocyclohexane and chlorobenzene degradation
-00623 Toluene degradation
-00622 Xylene degradation
-00633 Nitrotoluene degradation
-00642 Ethylbenzene degradation
-00643 Styrene degradation
-00791 Atrazine degradation
-00930 Caprolactam degradation
-00363 Bisphenol degradation
-00621 Dioxin degradation
-00626 Naphthalene degradation
-00624 Polycyclic aromatic hydrocarbon degradation
-00365 Furfural degradation
-00984 Steroid degradation
-00980 Metabolism of xenobiotics by cytochrome P450
-00982 Drug metabolism - cytochrome P450
-00983 Drug metabolism - other enzymes
-1.12 Chemical structure transformation maps
-01010 Overview of biosynthetic pathways
-01060 Biosynthesis of plant secondary metabolites
-01061 Biosynthesis of phenylpropanoids
-01062 Biosynthesis of terpenoids and steroids
-01063 Biosynthesis of alkaloids derived from shikimate pathway
-01064 Biosynthesis of alkaloids derived from ornithine, lysine and nicotinic acid
-01065 Biosynthesis of alkaloids derived from histidine and purine
-01066 Biosynthesis of alkaloids derived from terpenoid and polyketide
-01070 Biosynthesis of plant hormones
-2. Genetic Information Processing
-2.1 Transcription
-03020 RNA polymerase
-03022 Basal transcription factors
-03040 Spliceosome
-2.2 Translation
-03010 Ribosome
-00970 Aminoacyl-tRNA biosynthesis
-03013 Nucleocytoplasmic transport
-03015 mRNA surveillance pathway
-03008 Ribosome biogenesis in eukaryotes
-2.3 Folding, sorting and degradation
-03060 Protein export
-04141 Protein processing in endoplasmic reticulum
-04130 SNARE interactions in vesicular transport
-04120 Ubiquitin mediated proteolysis
-04122 Sulfur relay system
-03050 Proteasome
-03018 RNA degradation
-2.4 Replication and repair
-03030 DNA replication
-03410 Base excision repair
-03420 Nucleotide excision repair
-03430 Mismatch repair
-03440 Homologous recombination
-03450 Non-homologous end-joining
-03460 Fanconi anemia pathway
-2.5 Chromosome
-03082 ATP-dependent chromatin remodeling
-03083 Polycomb repressive complex
-2.6 Information processing in viruses
-03230 Viral genome structure
-03240 Viral replication
-03250 Viral life cycle - HIV-1
-03260 Virion - Human immunodeficiency virus
-03271 Virion - Rotavirus
-03262 Virion - Coronavirus
-03261 Virion - Influenza virus
-03263 Virion - Enterovirus
-03264 Virion - Flavivirus and Alphavirus
-03265 Virion - Ebolavirus, Lyssavirus and Morbillivirus
-03273 Virion - Lassa virus and SFTS virus
-03272 Virion - Hepatitis viruses
-03266 Virion - Herpesvirus
-03268 Virion - Orthopoxvirus
-03267 Virion - Adenovirus
-03259 Virion - Bacteriophages T4 and T7
-03258 Virion - Bacteriophage lambda
-3. Environmental Information Processing
-3.1 Membrane transport
-02010 ABC transporters
-02060 Phosphotransferase system (PTS)
-03070 Bacterial secretion system
-3.2 Signal transduction
-02020 Two-component system
-04010 MAPK signaling pathway
-04013 MAPK signaling pathway - fly
-04016 MAPK signaling pathway - plant
-04011 MAPK signaling pathway - yeast
-04012 ErbB signaling pathway
-04014 Ras signaling pathway
-04015 Rap1 signaling pathway
-04310 Wnt signaling pathway
-04330 Notch signaling pathway
-04340 Hedgehog signaling pathway
-04341 Hedgehog signaling pathway - fly
-04350 TGF-beta signaling pathway
-04390 Hippo signaling pathway
-04391 Hippo signaling pathway - fly
-04392 Hippo signaling pathway - multiple species
-04370 VEGF signaling pathway
-04371 Apelin signaling pathway
-04630 JAK-STAT signaling pathway
-04064 NF-kappa B signaling pathway
-04668 TNF signaling pathway
-04066 HIF-1 signaling pathway
-04068 FoxO signaling pathway
-04020 Calcium signaling pathway
-04070 Phosphatidylinositol signaling system
-04072 Phospholipase D signaling pathway
-04071 Sphingolipid signaling pathway
-04024 cAMP signaling pathway
-04022 cGMP-PKG signaling pathway
-04151 PI3K-Akt signaling pathway
-04152 AMPK signaling pathway
-04150 mTOR signaling pathway
-04075 Plant hormone signal transduction
-3.3 Signaling molecules and interaction
-04080 Neuroactive ligand-receptor interaction
-04082 Neuroactive ligand signaling
-04081 Hormone signaling
-04060 Cytokine-cytokine receptor interaction
-04061 Viral protein interaction with cytokine and cytokine receptor
-04512 ECM-receptor interaction
-04514 Cell adhesion molecule (CAM) interaction
-04517 IgSF CAM signaling
-04518 Integrin signaling
-04519 Cadherin signaling
-4. Cellular Processes
-4.1 Transport and catabolism
-04144 Endocytosis
-04145 Phagosome
-04142 Lysosome biogenesis
-04146 Peroxisome
-04140 Autophagy - animal
-04138 Autophagy - yeast
-04136 Autophagy - other
-04137 Mitophagy - animal
-04139 Mitophagy - yeast
-04148 Efferocytosis
-4.2 Cell growth and death
-04110 Cell cycle
-04111 Cell cycle - yeast
-04112 Cell cycle - Caulobacter
-04113 Meiosis - yeast
-04114 Oocyte meiosis
-04210 Apoptosis
-04214 Apoptosis - fly
-04215 Apoptosis - multiple species
-04216 Ferroptosis
-04217 Necroptosis
-04115 p53 signaling pathway
-04218 Cellular senescence
-4.3 Cellular community - eukaryotes
-04510 Focal adhesion
-04520 Adherens junction
-04530 Tight junction
-04540 Gap junction
-04550 Signaling pathways regulating pluripotency of stem cells
-4.4 Cellular community - prokaryotes
-02024 Quorum sensing
-05111 Biofilm formation - Vibrio cholerae
-02025 Biofilm formation - Pseudomonas aeruginosa
-02026 Biofilm formation - Escherichia coli
-4.5 Cell motility
-02030 Bacterial chemotaxis
-02040 Flagellar assembly
-04814 Motor proteins
-04820 Cytoskeleton in muscle cells
-04810 Regulation of actin cytoskeleton
-5. Organismal Systems
-5.1 Immune system
-04640 Hematopoietic cell lineage
-04610 Complement and coagulation cascades
-04611 Platelet activation
-04613 Neutrophil extracellular trap formation
-04620 Toll-like receptor signaling pathway
-04624 Toll and Imd signaling pathway
-04621 NOD-like receptor signaling pathway
-04622 RIG-I-like receptor signaling pathway
-04623 Cytosolic DNA-sensing pathway
-04625 C-type lectin receptor signaling pathway
-04650 Natural killer cell mediated cytotoxicity
-04612 Antigen processing and presentation
-04660 T cell receptor signaling pathway
-04658 Th1 and Th2 cell differentiation
-04659 Th17 cell differentiation
-04657 IL-17 signaling pathway
-04662 B cell receptor signaling pathway
-04664 Fc epsilon RI signaling pathway
-04666 Fc gamma R-mediated phagocytosis
-04670 Leukocyte transendothelial migration
-04672 Intestinal immune network for IgA production
-04062 Chemokine signaling pathway
-5.2 Endocrine system
-04911 Insulin secretion
-04910 Insulin signaling pathway
-04922 Glucagon signaling pathway
-04923 Regulation of lipolysis in adipocytes
-04920 Adipocytokine signaling pathway
-03320 PPAR signaling pathway
-04929 GnRH secretion
-04912 GnRH signaling pathway
-04913 Ovarian steroidogenesis
-04915 Estrogen signaling pathway
-04914 Progesterone-mediated oocyte maturation
-04917 Prolactin signaling pathway
-04921 Oxytocin signaling pathway
-04926 Relaxin signaling pathway
-04935 Growth hormone synthesis, secretion and action
-04918 Thyroid hormone synthesis
-04919 Thyroid hormone signaling pathway
-04928 Parathyroid hormone synthesis, secretion and action
-04916 Melanogenesis
-04924 Renin secretion
-04614 Renin-angiotensin system
-04925 Aldosterone synthesis and secretion
-04927 Cortisol synthesis and secretion
-5.3 Circulatory system
-04260 Cardiac muscle contraction
-04261 Adrenergic signaling in cardiomyocytes
-04270 Vascular smooth muscle contraction
-5.4 Digestive system
-04970 Salivary secretion
-04971 Gastric acid secretion
-04972 Pancreatic secretion
-04976 Bile secretion
-04973 Carbohydrate digestion and absorption
-04974 Protein digestion and absorption
-04975 Fat digestion and absorption
-04979 Cholesterol metabolism
-04977 Vitamin digestion and absorption
-04981 Folate transport and metabolism
-04980 Cobalamin transport and metabolism
-04978 Mineral absorption
-5.5 Excretory system
-04962 Vasopressin-regulated water reabsorption
-04960 Aldosterone-regulated sodium reabsorption
-04961 Endocrine and other factor-regulated calcium reabsorption
-04964 Proximal tubule bicarbonate reclamation
-04966 Collecting duct acid secretion
-5.6 Nervous system
-04724 Glutamatergic synapse
-04727 GABAergic synapse
-04725 Cholinergic synapse
-04728 Dopaminergic synapse
-04726 Serotonergic synapse
-04720 Long-term potentiation
-04730 Long-term depression
-04723 Retrograde endocannabinoid signaling
-04721 Synaptic vesicle cycle
-04722 Neurotrophin signaling pathway
-5.7 Sensory system
-04744 Phototransduction
-04745 Phototransduction - fly
-04740 Olfactory transduction
-04742 Taste transduction
-04750 Inflammatory mediator regulation of TRP channels
-5.8 Development and regeneration
-04320 Dorso-ventral axis formation
-04360 Axon guidance
-04361 Axon regeneration
-04380 Osteoclast differentiation
-04382 Cornified envelope formation
-5.9 Aging
-04211 Longevity regulating pathway
-04212 Longevity regulating pathway - worm
-04213 Longevity regulating pathway - multiple species
-5.10 Environmental adaptation
-04710 Circadian rhythm
-04713 Circadian entrainment
-04711 Circadian rhythm - fly
-04712 Circadian rhythm - plant
-04714 Thermogenesis
-04626 Plant-pathogen interaction
-6. Human Diseases
-6.1 Cancer: overview
-05200 Pathways in cancer
-05202 Transcriptional misregulation in cancer
-05206 MicroRNAs in cancer
-05205 Proteoglycans in cancer
-05204 Chemical carcinogenesis - DNA adducts
-05207 Chemical carcinogenesis - receptor activation
-05208 Chemical carcinogenesis - reactive oxygen species
-05203 Viral carcinogenesis
-05230 Central carbon metabolism in cancer
-05231 Choline metabolism in cancer
-05235 PD-L1 expression and PD-1 checkpoint pathway in cancer
-6.2 Cancer: specific types
-05210 Colorectal cancer
-05212 Pancreatic cancer
-05225 Hepatocellular carcinoma
-05226 Gastric cancer
-05214 Glioma
-05216 Thyroid cancer
-05221 Acute myeloid leukemia
-05220 Chronic myeloid leukemia
-05217 Basal cell carcinoma
-05218 Melanoma
-05211 Renal cell carcinoma
-05219 Bladder cancer
-05215 Prostate cancer
-05213 Endometrial cancer
-05224 Breast cancer
-05222 Small cell lung cancer
-05223 Non-small cell lung cancer
-6.3 Infectious disease: viral
-05166 Human T-cell leukemia virus 1 infection
-05170 Human immunodeficiency virus 1 infection
-05161 Hepatitis B
-05160 Hepatitis C
-05171 Coronavirus disease - COVID-19
-05164 Influenza A
-05162 Measles
-05168 Herpes simplex virus 1 infection
-05163 Human cytomegalovirus infection
-05167 Kaposi sarcoma-associated herpesvirus infection
-05169 Epstein-Barr virus infection
-05165 Human papillomavirus infection
-6.4 Infectious disease: bacterial
-05110 Vibrio cholerae infection
-05120 Epithelial cell signaling in Helicobacter pylori infection
-05130 Pathogenic Escherichia coli infection
-05132 Salmonella infection
-05131 Shigellosis
-05135 Yersinia infection
-05133 Pertussis
-05134 Legionellosis
-05150 Staphylococcus aureus infection
-05100 Bacterial invasion of epithelial cells
-6.5 Infectious disease: parasitic
-05146 Amoebiasis
-05144 Malaria
-05145 Toxoplasmosis
-05140 Leishmaniasis
-05142 Chagas disease
-05143 African trypanosomiasis
-6.6 Immune disease
-05310 Asthma
-05322 Systemic lupus erythematosus
-05323 Rheumatoid arthritis
-05320 Autoimmune thyroid disease
-05321 Inflammatory bowel disease
-05330 Allograft rejection
-05332 Graft-versus-host disease
-05340 Primary immunodeficiency
-6.7 Neurodegenerative disease
-05010 Alzheimer disease
-05012 Parkinson disease
-05014 Amyotrophic lateral sclerosis
-05016 Huntington disease
-05017 Spinocerebellar ataxia
-05020 Prion disease
-05022 Pathways of neurodegeneration - multiple diseases
-6.8 Substance dependence
-05030 Cocaine addiction
-05031 Amphetamine addiction
-05032 Morphine addiction
-05033 Nicotine addiction
-05034 Alcoholism
-6.9 Cardiovascular disease
-05417 Lipid and atherosclerosis
-05418 Fluid shear stress and atherosclerosis
-05410 Hypertrophic cardiomyopathy
-05412 Arrhythmogenic right ventricular cardiomyopathy
-05414 Dilated cardiomyopathy
-05415 Diabetic cardiomyopathy
-05416 Viral myocarditis
-6.10 Endocrine and metabolic disease
-04930 Type II diabetes mellitus
-04940 Type I diabetes mellitus
-04950 Maturity onset diabetes of the young
-04936 Alcoholic liver disease
-04932 Non-alcoholic fatty liver disease
-04931 Insulin resistance
-04933 AGE-RAGE signaling pathway in diabetic complications
-04934 Cushing syndrome
-6.11 Drug resistance: antimicrobial
-01501 beta-Lactam resistance
-01502 Vancomycin resistance
-01503 Cationic antimicrobial peptide (CAMP) resistance
-6.12 Drug resistance: antineoplastic
-01521 EGFR tyrosine kinase inhibitor resistance
-01524 Platinum drug resistance
-01523 Antifolate resistance
-01522 Endocrine resistance
-7. Drug Development
-7.1 Chronology: Antiinfectives
-07011 Penicillins
-07012 Cephalosporins - parenteral agents
-07013 Cephalosporins - oral agents
-07021 Aminoglycosides
-07019 Tetracyclines
-07020 Macrolides and ketolides
-07014 Quinolones
-07023 Rifamycins
-07026 Antifungal agents
-07044 Antiviral agents
-07053 Anti-HIV agents
-7.2 Chronology: Antineoplastics
-07040 Antineoplastics - alkylating agents
-07041 Antineoplastics - antimetabolic agents
-07042 Antineoplastics - agents from natural products
-07043 Antineoplastics - hormones
-07045 Antineoplastics - protein kinase inhibitors
-7.3 Chronology: Nervous system agents
-07032 Hypnotics
-07030 Anxiolytics
-07033 Anticonvulsants
-07015 Local analgesics
-07039 Opioid analgesics
-07028 Antipsychotics
-07029 Antipsychotics - phenothiazines
-07031 Antipsychotics - butyrophenones
-07027 Antidepressants
-07056 Agents for Alzheimer-type dementia
-07057 Antiparkinsonian agents
-7.4 Chronology: Other drugs
-07055 Sulfonamide derivatives - overview
-07016 Sulfonamide derivatives - sulfa drugs
-07017 Sulfonamide derivatives - diuretics
-07018 Sulfonamide derivatives - hypoglycemic agents
-07037 Antiarrhythmic drugs
-07038 Antiulcer drugs
-07046 Immunosuppressive agents
-07047 Osteoporosis drugs
-07048 Antimigraines
-07049 Antithrombosis agents
-07050 Antirheumatics - DMARDs and biological agents
-07051 Antidiabetics
-07052 Antidyslipidemic agents
-07054 Antiglaucoma agents
-7.5 Target-based classification: G protein-coupled receptors
-07220 Cholinergic and anticholinergic drugs
-07215 alpha-Adrenergic receptor agonists/antagonists
-07214 beta-Adrenergic receptor agonists/antagonists
-07213 Dopamine receptor agonists/antagonists
-07212 Histamine H1 receptor antagonists
-07227 Histamine H2/H3 receptor agonists/antagonists
-07211 Serotonin receptor agonists/antagonists
-07228 Eicosanoid receptor agonists/antagonists
-07224 Opioid receptor agonists/antagonists
-07229 Angiotensin receptor and endothelin receptor antagonists
-7.6 Target-based classification: Nuclear receptors
-07225 Glucocorticoid and mineralocorticoid receptor agonists/antagonists
-07226 Progesterone, androgen and estrogen receptor agonists/antagonists
-07223 Retinoic acid receptor (RAR) and retinoid X receptor (RXR) agonists/antagonists
-07222 Peroxisome proliferator-activated receptor (PPAR) agonists
-7.7 Target-based classification: Ion channels
-07221 Nicotinic cholinergic receptor antagonists
-07230 GABA-A receptor agonists/antagonists
-07036 Calcium channel blocking drugs
-07231 Sodium channel blocking drugs
-07232 Potassium channel blocking and opening drugs
-07235 N-Methyl-D-aspartic acid (NMDA) receptor antagonists
-7.8 Target-based classification: Transporters
-07233 Ion transporter inhibitors
-07234 Neurotransmitter transporter inhibitors
-7.9 Target-based classification: Enzymes
-07216 Catecholamine transferase inhibitors
-07219 Cyclooxygenase inhibitors
-07024 HMG-CoA reductase inhibitors
-07217 Renin-angiotensin system inhibitors
-07218 HIV protease inhibitors
-7.10 Structure-based classification
-07025 Quinolines
-07034 Eicosanoids
-07035 Prostaglandins
-7.11 Skeleton-based classification
-07110 Benzoic acid family
-07112 1,2-Diphenyl substitution family
-07114 Naphthalene family
-07117 Benzodiazepine family
-"""
 
 
 def _parse_kegg_hierarchy(raw_text):
@@ -2535,21 +1737,6 @@ def _parse_kegg_hierarchy(raw_text):
 # 模块加载时自动解析，生成全局字典
 KEGG_PATHWAY_HIERARCHY = _parse_kegg_hierarchy(_KEGG_PATHWAY_RAW)
 
-# ==============================================================================
-# ============ KEGG 配色方案 ===================================================
-# ==============================================================================
-
-# Level 1 (7类) — 高区分度，色弱友好
-KEGG_LEVEL1_COLORS = {
-    "Metabolism":                              "#4DBBD5",
-    "Genetic Information Processing":         "#3C5488",
-    "Environmental Information Processing":    "#00A087",
-    "Cellular Processes":                      "#E64B35",
-    "Organismal Systems":                     "#F39B7F",
-    "Human Diseases":                         "#FFD92F",
-    "Drug Development":                       "#B3B3B3",
-}
-
 # Level 2 (60类) — 基于 tab20 循环分配，保证视觉可区分
 def _generate_level2_colors():
     """为 60 个 Level 2 子分类自动生成颜色，同一 Level 1 下的子类使用同色系深浅变体。"""
@@ -2584,88 +1771,6 @@ KEGG_LEVEL2_TO_L1 = {}
 for _code, (_l1, _l2, _name) in KEGG_PATHWAY_HIERARCHY.items():
     if _l2:
         KEGG_LEVEL2_TO_L1[_l2] = _l1
-
-# ==============================================================================
-# ============ EggNOG BRITE 列映射 (KO BRITE 子层级, 官方完整版) ================
-# ==============================================================================
-# 数据来源: https://www.kegg.jp/kegg-bin/show_brite?htext=ko00001
-#
-# ★ 关键理解：
-#   EggNOG 注释文件第 16 列 (BRITE) 使用 ko09XXX 格式
-#   这些编号来自 KEGG BRITE 数据库中 00001 (KEGG Orthology) 下的子分类体系
-#   与 Pathway 编号 (列12, 如 map00540) 是完全不同的编号空间
-#
-# 层级结构（完整）：
-#   09100 Metabolism (12个子类)
-#   09120 Genetic Information Processing (6个子类: Transcription, Translation, ...)
-#   09130 Environmental Information Processing (4个子类)
-#   09140 Cellular Processes (6个子类)
-#   09150 Organismal Systems (11个子类)
-#   09160 Human Diseases (14个子类, 含 Drug resistance)
-#   09180 Brite Hierarchies (5个蛋白家族子类)
-#   09190 Not Included in Pathway or Brite (4个子类)
-
-BRITE_LEVEL1_MAP = {
-    # ---- 09100 Metabolism (12) ----
-    "09101": "Metabolism", "09102": "Metabolism", "09103": "Metabolism",
-    "09104": "Metabolism", "09105": "Metabolism", "09106": "Metabolism",
-    "09107": "Metabolism", "09108": "Metabolism", "09109": "Metabolism",
-    "09110": "Metabolism", "09111": "Metabolism", "09112": "Metabolism",
-    # ---- 09120 Genetic Information Processing (6) ----
-    "09120": "Genetic Information Processing",
-    "09121": "Genetic Information Processing",
-    "09122": "Genetic Information Processing",
-    "09123": "Genetic Information Processing",
-    "09124": "Genetic Information Processing",
-    "09125": "Genetic Information Processing",
-    "09126": "Genetic Information Processing",
-    # ---- 09130 Environmental Information Processing (4) ----
-    "09130": "Environmental Information Processing",
-    "09131": "Environmental Information Processing",
-    "09132": "Environmental Information Processing",
-    "09133": "Environmental Information Processing",
-    # ---- 09140 Cellular Processes (6) ----
-    "09140": "Cellular Processes",
-    "09141": "Cellular Processes",
-    "09142": "Cellular Processes",
-    "09143": "Cellular Processes",
-    "09144": "Cellular Processes",
-    "09145": "Cellular Processes",
-    # ---- 09150 Organismal Systems (11) ----
-    "09150": "Organismal Systems",
-    "09151": "Organismal Systems", "09152": "Organismal Systems",
-    "09153": "Organismal Systems", "09154": "Organismal Systems",
-    "09155": "Organismal Systems", "09156": "Organismal Systems",
-    "09157": "Organismal Systems", "09158": "Organismal Systems",
-    "09149": "Organismal Systems", "09159": "Organismal Systems",
-    # ---- 09160 Human Diseases (14) ----
-    "09160": "Human Diseases",
-    "09161": "Human Diseases", "09162": "Human Diseases",
-    "09172": "Human Diseases", "09171": "Human Diseases",
-    "09174": "Human Diseases", "09163": "Human Diseases",
-    "09164": "Human Diseases", "09165": "Human Diseases",
-    "09166": "Human Diseases", "09167": "Human Diseases",
-    "09175": "Human Diseases", "09176": "Human Diseases",
-    # ---- 09180 Brite Hierarchies (5) ----
-    "09180": "Unclassified/Others",
-    "09181": "Unclassified/Others", "09182": "Unclassified/Others",
-    "09183": "Unclassified/Others", "09185": "Unclassified/Others",
-    "09184": "Unclassified/Others",
-    # ---- 09190 Not Included (4) ----
-    "09190": "Unclassified/Others",
-    "09191": "Unclassified/Others", "09192": "Unclassified/Others",
-    "09193": "Unclassified/Others", "09194": "Unclassified/Others",
-}
-
-BRITE_COLORS = {
-    "Metabolism":                              "#4DBBD5",
-    "Genetic Information Processing":         "#3C5488",
-    "Environmental Information Processing":    "#00A087",
-    "Cellular Processes":                      "#E64B35",
-    "Organismal Systems":                     "#F39B7F",
-    "Human Diseases":                         "#FFD92F",
-    "Unclassified/Others":                    "#CCCCCC",
-}
 
 
 # ==============================================================================
@@ -4059,10 +3164,30 @@ def run_fastani_comparem_pipeline(input_dir, output_dir, threads, env_name="geno
         if os.path.exists(comparem_dir):
             shutil.rmtree(comparem_dir)
         os.makedirs(comparem_dir, exist_ok=True)
-        comparem_args = ["aai_wf", "--file_ext", "fna", "-c", str(threads), input_dir, comparem_dir]
+        # CompareM 内部 shell 拼接不处理空格路径；含空格时先在无空格临时目录
+        # 运行，结束后把结果回迁到 comparem_dir
+        staged = " " in input_dir or " " in comparem_dir
+        if staged:
+            staging_root = tempfile.mkdtemp(prefix="comparem_wf_")
+            st_in = os.path.join(staging_root, "input")
+            st_out = os.path.join(staging_root, "out")
+            os.makedirs(st_in)
+            for gf in genome_files:
+                shutil.copy2(gf, os.path.join(st_in, os.path.basename(gf)))
+            info("路径含空格，CompareM 将在临时目录运行后回迁结果")
+            comparem_args = ["aai_wf", "--file_ext", "fna", "-c", str(threads), st_in, st_out]
+        else:
+            comparem_args = ["aai_wf", "--file_ext", "fna", "-c", str(threads), input_dir, comparem_dir]
         result = env_mgr.run_tool(env_name, "comparem", comparem_args,
                                   log_file=GLOBAL_LOG_FILE, spinner_name="CompareM 计算")
         if result.returncode == 0:
+            if staged:
+                for item in os.listdir(st_out):
+                    dest = os.path.join(comparem_dir, item)
+                    if os.path.isdir(dest):
+                        shutil.rmtree(dest)
+                    shutil.move(os.path.join(st_out, item), dest)
+                shutil.rmtree(staging_root, ignore_errors=True)
             ok("CompareM 运行完成")
         else:
             fail("CompareM 运行失败")
@@ -4268,7 +3393,7 @@ def advanced_cafe_visualization(cafe_out_dir, tree_file, output_dir, fna_input_d
                 if plot_pdfs:
                     shutil.copy2(plot_pdfs[0], tree_pdf)
                     ok("树图已生成整合")
-            except:
+            except Exception:
                 skip("cafeplotter 失败，仅生成特征图")
         else:
             skip("未找到 cafeplotter，仅生成特征图")
@@ -5426,6 +4551,248 @@ def run_antismash_pipeline(input_dir, output_dir, threads, env_name="genome_anti
 # ==============================================================================
 # ================================= 主程序入口 =================================
 # ==============================================================================
+# ==============================================================================
+# ============ 主流程 / 快捷模式共享的步骤辅助函数 =============================
+# ==============================================================================
+# 以下函数把"前置依赖补齐 + 步骤本体"封装为单一实现，
+# 供 main() 全流程与 --only 快捷模式共用，避免双套调度逻辑漂移。
+
+def locate_orthofinder_single_copy(ortho_dir):
+    """定位 OrthoFinder 最新结果目录中的单拷贝基因目录，找不到返回 None。"""
+    results_dirs = glob.glob(os.path.join(ortho_dir, "Results_*"))
+    if not results_dirs:
+        return None
+    latest = sorted(results_dirs)[-1]
+    sc_dir = os.path.join(latest, "Single_Copy_Orthologue_Sequences")
+    return sc_dir if os.path.isdir(sc_dir) else None
+
+
+def ensure_prodigal_results(input_dir, output_dir, threads, env_mgr):
+    """确保 Prodigal 蛋白预测结果存在，缺失时自动补跑 Step 02。"""
+    prodigal_dir = os.path.join(output_dir, "02_prodigal")
+    if os.path.isdir(prodigal_dir) and glob.glob(os.path.join(prodigal_dir, "*.faa")):
+        ok("✔ 检测到已有 Prodigal 结果，跳过")
+    else:
+        info("⚠️ 缺少前置依赖，正在自动运行 Step 2: Prodigal...")
+        run_prodigal(input_dir, output_dir, threads, env_mgr)
+    return prodigal_dir
+
+
+def ensure_eggnog_results(input_dir, output_dir, threads, eggnog_db_dir, env_name, env_mgr):
+    """确保 EggNOG 注释结果存在（含 Prodigal 前置），缺失时自动补跑 Step 04。"""
+    prodigal_dir = ensure_prodigal_results(input_dir, output_dir, threads, env_mgr)
+    eggnog_dir = os.path.join(output_dir, "04_eggnog")
+    if os.path.isdir(eggnog_dir) and glob.glob(os.path.join(eggnog_dir, "*.emapper.annotations")):
+        ok("✔ 检测到已有 EggNOG 结果，跳过")
+    else:
+        info("⚠️ 缺少前置依赖，正在自动运行 Step 4: EggNOG...")
+        run_eggnog_annotation(prodigal_dir, eggnog_dir, threads, eggnog_db_dir, env_name, env_mgr)
+        if os.path.isdir(eggnog_dir) and glob.glob(os.path.join(eggnog_dir, "*.emapper.annotations")):
+            with open(os.path.join(eggnog_dir, "eggnog_done.flag"), 'w') as f:
+                f.write("Done")
+    return prodigal_dir, eggnog_dir
+
+
+def ensure_rgi_results(input_dir, output_dir, threads, db_dir, env_mgr, force=False):
+    """确保 RGI 耐药基因注释结果存在，缺失时自动补跑 Step 05。"""
+    rgi_dir = os.path.join(output_dir, "05_rgi")
+    if os.path.isdir(rgi_dir) and not force:
+        ok("✔ 检测到已有 RGI 结果，跳过")
+    else:
+        info("⚠️ 缺少前置依赖，正在自动运行 Step 5: RGI...")
+        run_rgi_pipeline(input_dir, output_dir, threads, db_dir=db_dir, force=force, env_mgr=env_mgr)
+    return rgi_dir
+
+
+def ensure_orthofinder_results(input_dir, output_dir, threads, env_mgr, log_file=None, force=False):
+    """确保 OrthoFinder 结果存在（含 Prodigal 前置），返回 (prodigal_dir, ortho_dir, single_copy_dir)。
+
+    标记文件存在但结果目录损坏时按主流程语义报错退出；force 时清除旧结果重跑。
+    """
+    prodigal_dir = ensure_prodigal_results(input_dir, output_dir, threads, env_mgr)
+    ortho_dir = os.path.join(output_dir, "06_orthofinder")
+    ortho_check = os.path.join(ortho_dir, "orthofinder_done.flag")
+    single_copy_dir = locate_orthofinder_single_copy(ortho_dir)
+    if not force and os.path.exists(ortho_check):
+        ok("✔ 检测到已有 OrthoFinder 结果，跳过")
+        if not single_copy_dir:
+            fail("OrthoFinder 标记文件存在但找不到有效结果目录，请使用 --force 重跑！")
+            sys.exit(1)
+        return prodigal_dir, ortho_dir, single_copy_dir
+    if force and os.path.exists(ortho_dir):
+        shutil.rmtree(ortho_dir)
+    info("正在运行 Step 6: OrthoFinder (此步耗时较长)...")
+    # OrthoFinder 不允许输出路径含空格；输入或输出路径含空格时，
+    # 先复制到无空格临时目录运行，结束后把结果回迁到 ortho_dir
+    staged = " " in ortho_dir or " " in prodigal_dir
+    if staged:
+        staging_root = tempfile.mkdtemp(prefix="orthofinder_wf_")
+        st_in = os.path.join(staging_root, "input")
+        st_out = os.path.join(staging_root, "ortho_out")
+        os.makedirs(st_in)
+        for faa in glob.glob(os.path.join(prodigal_dir, "*.faa")):
+            shutil.copy2(faa, os.path.join(st_in, os.path.basename(faa)))
+        info("路径含空格，OrthoFinder 将在临时目录运行后回迁结果")
+        run_input, run_output = st_in, st_out
+    else:
+        run_input, run_output = prodigal_dir, ortho_dir
+    result = env_mgr.run_tool("genome_wf", "orthofinder",
+        ["-f", run_input, "-o", run_output, "-t", str(threads), "-a", str(threads)],
+        log_file=log_file, spinner_name="OrthoFinder")
+    if result.returncode != 0:
+        fail("OrthoFinder 运行失败"); sys.exit(1)
+    os.makedirs(ortho_dir, exist_ok=True)
+    if staged:
+        for item in os.listdir(st_out):
+            dest = os.path.join(ortho_dir, item)
+            if os.path.isdir(dest):
+                shutil.rmtree(dest)
+            shutil.move(os.path.join(st_out, item), dest)
+        shutil.rmtree(staging_root, ignore_errors=True)
+    with open(ortho_check, 'w') as f:
+        f.write("Done")
+    single_copy_dir = locate_orthofinder_single_copy(ortho_dir)
+    if not single_copy_dir:
+        fail("未找到 OrthoFinder 的单拷贝基因结果目录"); sys.exit(1)
+    return prodigal_dir, ortho_dir, single_copy_dir
+
+
+def run_mafft_alignments(single_copy_dir, mafft_dir, threads, force=False):
+    """对 OrthoFinder 单拷贝基因序列运行 MAFFT 比对，返回比对文件列表。
+
+    供主流程 Step 07 与快捷模式 --only 7/8 共用；已有比对结果自动跳过（逐文件续传）。
+    """
+    os.makedirs(mafft_dir, exist_ok=True)
+    scg_files = glob.glob(os.path.join(single_copy_dir, "*.fa"))
+    aln_files = [os.path.join(mafft_dir, os.path.splitext(os.path.basename(fa))[0] + ".aln")
+                 for fa in scg_files]
+    n_scg = len(scg_files)
+    if n_scg == 0:
+        skip("[Step 07] MAFFT 多序列比对 — 无单拷贝基因，跳过")
+        return aln_files
+    if not force and all(os.path.exists(a) for a in aln_files):
+        skip(f"[Step 07] MAFFT 多序列比对 — 已完成，跳过 ({n_scg} 个基因)")
+        return aln_files
+    step_banner(7, f"MAFFT 多序列比对 (共 {n_scg} 个单拷贝基因)")
+    for idx, (fa, aln) in enumerate(zip(scg_files, aln_files), 1):
+        base = os.path.splitext(os.path.basename(fa))[0]
+        percent = idx / n_scg
+        bar = '█' * int(40 * percent) + '─' * (40 - int(40 * percent))
+        status_msg = f"\r → [{bar}] {idx}/{n_scg} ({base})"
+        if os.path.exists(aln):
+            print(status_msg + " [跳过]", end='', flush=True)
+            continue
+        exe = "mamba" if shutil.which("mamba") else "conda"
+        full_cmd = f"{exe} run -n genome_wf mafft --auto --thread {threads} {shlex.quote(fa)}"
+        print(status_msg + " [比对中]", end='', flush=True)
+        try:
+            with open(aln, 'w') as f_out:
+                subprocess.run(full_cmd, shell=True, stdout=f_out, stderr=subprocess.PIPE, check=True)
+            print(status_msg + " [完成]", end='', flush=True)
+        except subprocess.CalledProcessError:
+            print(status_msg + " [失败]", end='', flush=True)
+            print()
+            fail(f"MAFFT 失败: {base}")
+            sys.exit(1)
+    print()
+    ok(f"MAFFT 多序列比对全部完成 ({n_scg} 个基因)")
+    return aln_files
+
+
+def run_iqtree_step(input_dir, output_dir, aln_files, threads, cli_outgroup_names=None, force=False):
+    """拼接 supermatrix 并用 IQ-TREE 分区建模建树，返回树文件路径。
+
+    供主流程 Step 08 与快捷模式 --only 8 共用；外群优先取 CLI 指定，
+    未指定时按 S_onei/Shewanella → V_chol/Vibrio → Gloeobacter 顺序自动识别。
+    """
+    iqtree_dir = os.path.join(output_dir, "08_iqtree")
+    partition_file = os.path.join(iqtree_dir, "partitions.nex")
+    tree_file = os.path.join(iqtree_dir, "partitions.nex.treefile")
+    if not force and os.path.exists(tree_file):
+        skip("[Step 08] IQ-TREE 系统发育树构建 — 已完成，跳过")
+        return tree_file
+    step_banner(8, "IQ-TREE 系统发育树构建")
+    os.makedirs(iqtree_dir, exist_ok=True)
+    supermatrix_fa = os.path.join(iqtree_dir, "supermatrix.fasta")
+    if not force and os.path.exists(supermatrix_fa):
+        skip("Supermatrix 拼接文件已存在")
+    else:
+        info(f"正在拼接 {len(aln_files)} 个单拷贝基因比对结果...")
+        concatenate_alignments(aln_files, supermatrix_fa)
+
+    outgroup_name = ""
+    cli_outgroups = cli_outgroup_names if cli_outgroup_names else []
+    if cli_outgroups:
+        fna_files = glob.glob(os.path.join(input_dir, "*.fna"))
+        fna_bases = [os.path.splitext(os.path.basename(f))[0] for f in fna_files]
+        for og in cli_outgroups:
+            match = [b for b in fna_bases if og in b]
+            if match:
+                outgroup_name = match[0]
+                break
+        if not outgroup_name:
+            info(f"警告: --outgroup {cli_outgroups} 未匹配到输入基因组文件名，IQ-TREE 将不指定外群")
+    if not outgroup_name:
+        fna_files = glob.glob(os.path.join(input_dir, "*.fna"))
+        for gf in fna_files:
+            base_name = os.path.splitext(os.path.basename(gf))[0]
+            if "S_onei" in base_name or "Shewanella" in base_name:
+                outgroup_name = base_name
+                break
+            if "V_chol" in base_name or "Vibrio" in base_name:
+                outgroup_name = base_name
+                break
+        if not outgroup_name:
+            for gf in fna_files:
+                if "Gloeobacter" in os.path.basename(gf):
+                    outgroup_name = os.path.splitext(os.path.basename(gf))[0]
+                    break
+
+    # 生成 NEXUS 格式分区文件后分区建树
+    concatenate_alignments(aln_files, supermatrix_fa, out_partition=partition_file)
+    exe = "mamba" if shutil.which("mamba") else "conda"
+    # 路径统一加引号，兼容含空格的输出目录
+    iqtree_args = (f"-s {shlex.quote(supermatrix_fa)} -p {shlex.quote(partition_file)}"
+                   f" -m MFP+MERGE -T {threads} -B 1000")
+    if outgroup_name:
+        iqtree_args += f" -o {shlex.quote(outgroup_name)}"
+    iqtree_args += " -quiet"
+    full_cmd = f"{exe} run -n genome_wf iqtree {iqtree_args}"
+    run_cmd(full_cmd, "IQ-TREE", check_file=tree_file)
+    return tree_file
+
+
+def load_rename_map(output_dir, tree_file=None, cli_outgroup_names=None, force=False):
+    """加载 rename_map.json；文件缺失且提供了树文件时按树序生成映射。
+
+    供主流程 Step 08.5 与快捷模式 8/41/42/43/44/55 共用。
+    """
+    rename_map_file = os.path.join(output_dir, "rename_map.json")
+    if not force and os.path.exists(rename_map_file):
+        with open(rename_map_file, 'r') as f:
+            rename_map = json.load(f)
+        info(f"已加载 rename_map.json ({len(rename_map)} 个映射)")
+        return rename_map
+    if tree_file and os.path.exists(tree_file):
+        rename_map = build_rename_map(tree_file, outgroup_names=cli_outgroup_names)
+        info(f"已生成名称映射 (共 {len(rename_map)} 个基因组):")
+        for old, new in sorted(rename_map.items(), key=lambda x: x[1]):
+            info(f" {old} -> {new}")
+        return rename_map
+    info("未找到 rename_map.json，将按默认字母序出图")
+    return None
+
+
+def rename_context_sorted(output_dir):
+    """快捷模式 41-55 用的轻量映射上下文：仅读取 rename_map.json，
+    返回 (rename_map, 按编号排序的基因组列表)；无映射时返回 (None, None)。"""
+    rename_map = load_rename_map(output_dir)
+    if not rename_map:
+        return None, None
+    tree_sorted_genomes = sorted(rename_map.values(), key=lambda x: int(x.split('_')[0]))
+    return rename_map, tree_sorted_genomes
+
+
 def main():
     # ★ 自动重启：当前环境缺少库时，自动在 genome_wf 中重新启动自己
     if not _CORE_LIBS_AVAILABLE and "--_restarted" not in sys.argv:
@@ -5513,43 +4880,8 @@ def main():
         eggnog_dir = os.path.join(output_dir, "04_eggnog")
         rgi_dir = os.path.join(output_dir, "05_rgi")
         ortho_dir = os.path.join(output_dir, "06_orthofinder")
-        
-        # --- 定义智能依赖补齐函数 ---
-        def ensure_prodigal():
-            if not (os.path.exists(prodigal_dir) and len(glob.glob(os.path.join(prodigal_dir, "*.faa"))) > 0):
-                info("⚠️ 缺少前置依赖，正在自动运行 Step 2: Prodigal...")
-                run_prodigal(input_dir, output_dir, threads, env_mgr)
-            else:
-                ok("✔ 检测到已有 Prodigal 结果，跳过")
 
-        def ensure_eggnog():
-            ensure_prodigal()
-            if not (os.path.exists(eggnog_dir) and len(glob.glob(os.path.join(eggnog_dir, "*.emapper.annotations"))) > 0):
-                info("⚠️ 缺少前置依赖，正在自动运行 Step 4: EggNOG...")
-                run_eggnog_annotation(prodigal_dir, eggnog_dir, threads, args.eggnog_db_dir, args.genome_egg_env, env_mgr)
-            else:
-                ok("✔ 检测到已有 EggNOG 结果，跳过")
-
-        def ensure_rgi():
-            if not os.path.exists(rgi_dir):
-                info("⚠️ 缺少前置依赖，正在自动运行 Step 5: RGI...")
-                run_rgi_pipeline(input_dir, output_dir, threads, args.rgi_db_dir, env_mgr=env_mgr)
-            else:
-                ok("✔ 检测到已有 RGI 结果，跳过")
-
-        def ensure_orthofinder():
-            ensure_prodigal()
-            if not os.path.exists(os.path.join(ortho_dir, "orthofinder_done.flag")):
-                info("⚠️ 缺少前置依赖，正在自动运行 Step 6: OrthoFinder (此步耗时较长)...")
-                result = env_mgr.run_tool(
-                    "genome_wf", "orthofinder",
-                    ["-f", prodigal_dir, "-o", ortho_dir, "-t", str(threads), "-a", str(threads)],
-                    log_file=GLOBAL_LOG_FILE, spinner_name="OrthoFinder"
-                )
-                with open(os.path.join(ortho_dir, "orthofinder_done.flag"), 'w') as f:
-                    f.write("Done")
-            else:
-                ok("✔ 检测到已有 OrthoFinder 结果，跳过")
+        # --- 智能依赖补齐：与主流程共用同一实现（见 main 前的共享辅助函数）---
 
         # --- 执行指定的单模块 ---
         if args.only == 1:
@@ -5566,117 +4898,70 @@ def main():
                     shutil.rmtree(clean_input_dir)
             merge_ani_aai_upper_matrices(os.path.join(output_dir, "03_fastani_comparem"))
         elif args.only == 4:
-            ensure_eggnog()
+            ensure_eggnog_results(input_dir, output_dir, threads, args.eggnog_db_dir, args.genome_egg_env, env_mgr)
         elif args.only == 5:
             run_rgi_pipeline(input_dir, output_dir, threads, args.rgi_db_dir, env_mgr=env_mgr)
         elif args.only == 6:
-            ensure_orthofinder()
+            ensure_orthofinder_results(input_dir, output_dir, threads, env_mgr, GLOBAL_LOG_FILE)
         elif args.only == 7:
-            ensure_orthofinder()
-            info("正在运行 Step 7: MAFFT...")
-            _ortho_results_dirs = glob.glob(os.path.join(ortho_dir, "Results_*"))
-            if _ortho_results_dirs:
-                latest_result_dir = sorted(_ortho_results_dirs)[-1]
-                single_copy_dir = os.path.join(latest_result_dir, "Single_Copy_Orthologue_Sequences")
-                mafft_dir = os.path.join(output_dir, "07_mafft")
-                os.makedirs(mafft_dir, exist_ok=True)
-                if os.path.exists(single_copy_dir):
-                    for fa in glob.glob(os.path.join(single_copy_dir, "*.fa")):
-                        base = os.path.splitext(os.path.basename(fa))[0]
-                        aln = os.path.join(mafft_dir, f"{base}.aln")
-                        if not os.path.exists(aln):
-                            exe = "mamba" if shutil.which("mamba") else "conda"
-                            full_cmd = f"{exe} run -n genome_wf mafft --auto --thread {threads} {shlex.quote(fa)}"
-                            with open(aln, 'w') as f_out:
-                                subprocess.run(full_cmd, shell=True, stdout=f_out, stderr=subprocess.PIPE, check=True)
-                    ok("MAFFT 运行完毕")
-            else: fail("未找到 OrthoFinder 结果，无法运行 MAFFT")
+            _, _, single_copy_dir = ensure_orthofinder_results(input_dir, output_dir, threads, env_mgr, GLOBAL_LOG_FILE)
+            run_mafft_alignments(single_copy_dir, os.path.join(output_dir, "07_mafft"), threads, force=args.force)
         elif args.only == 8:
-            fail("暂不支持单独运行 IQ-TREE，因其依赖 MAFFT 且后续需生成重命名映射，建议走全流程。")
-            
+            _, _, single_copy_dir = ensure_orthofinder_results(input_dir, output_dir, threads, env_mgr, GLOBAL_LOG_FILE)
+            aln_files = run_mafft_alignments(single_copy_dir, os.path.join(output_dir, "07_mafft"), threads, force=args.force)
+            tree_file = run_iqtree_step(input_dir, output_dir, aln_files, threads,
+                                        cli_outgroup_names, force=args.force)
+            load_rename_map(output_dir, tree_file, cli_outgroup_names, force=args.force)
+
         # --- 扩展注释模块 ---
         elif args.only == 41:
-            ensure_eggnog()
+            ensure_eggnog_results(input_dir, output_dir, threads, args.eggnog_db_dir, args.genome_egg_env, env_mgr)
             step_banner("41", "代谢通路热图与 COG 统计 (快捷模式)")
             metabolism_dir = os.path.join(output_dir, "04a_metabolism_cog")
             os.makedirs(metabolism_dir, exist_ok=True)
-            rename_map = None
-            tree_sorted_genomes = None
-            rename_map_file = os.path.join(output_dir, "rename_map.json")
-            if os.path.exists(rename_map_file):
-                with open(rename_map_file, 'r') as f:
-                    rename_map = json.load(f)
-                tree_sorted_genomes = sorted(rename_map.values(), key=lambda x: int(x.split('_')[0]))
-                info(f"检测到 rename_map.json，已加载 {len(rename_map)} 个映射并排序")
-            else:
-                info("未找到 rename_map.json，将按默认字母序出图")
-            run_metabolism_and_cog_analysis(eggnog_dir, prodigal_dir, metabolism_dir, 
+            rename_map, tree_sorted_genomes = rename_context_sorted(output_dir)
+            run_metabolism_and_cog_analysis(eggnog_dir, prodigal_dir, metabolism_dir,
                                             rename_map=rename_map, sorted_genomes=tree_sorted_genomes)
         elif args.only == 42:
-            ensure_eggnog()
+            ensure_eggnog_results(input_dir, output_dir, threads, args.eggnog_db_dir, args.genome_egg_env, env_mgr)
             step_banner("42", "CAZy 碳水化合物活性酶分析 (快捷模式)")
             cazy_dir = os.path.join(output_dir, "04b_cazy")
-            os.makedirs(cazy_dir, exist_ok=True)                
-            rename_map = None
-            tree_sorted_genomes = None
-            rename_map_file = os.path.join(output_dir, "rename_map.json")
-            if os.path.exists(rename_map_file):
-                with open(rename_map_file, 'r') as f:
-                    rename_map = json.load(f)
-                tree_sorted_genomes = sorted(rename_map.values(), key=lambda x: int(x.split('_')[0]))
-            run_cazy_analysis(eggnog_dir, cazy_dir, 
+            os.makedirs(cazy_dir, exist_ok=True)
+            rename_map, tree_sorted_genomes = rename_context_sorted(output_dir)
+            run_cazy_analysis(eggnog_dir, cazy_dir,
                               rename_map=rename_map, sorted_genomes=tree_sorted_genomes)
         elif args.only == 43:
-            ensure_eggnog()
+            ensure_eggnog_results(input_dir, output_dir, threads, args.eggnog_db_dir, args.genome_egg_env, env_mgr)
             step_banner("43", "KEGG 功能注释分析 (快捷模式)")
             kegg_dir = os.path.join(output_dir, "04c_kegg")
             os.makedirs(kegg_dir, exist_ok=True)
-            rename_map = None
-            tree_sorted_genomes = None
-            rename_map_file = os.path.join(output_dir, "rename_map.json")
-            if os.path.exists(rename_map_file):
-                with open(rename_map_file, 'r') as f:
-                    rename_map = json.load(f)
-                tree_sorted_genomes = sorted(rename_map.values(), key=lambda x: int(x.split('_')[0]))
-            run_kegg_analysis(eggnog_dir, kegg_dir, 
+            rename_map, tree_sorted_genomes = rename_context_sorted(output_dir)
+            run_kegg_analysis(eggnog_dir, kegg_dir,
                               rename_map=rename_map, sorted_genomes=tree_sorted_genomes)
         elif args.only == 44:
             step_banner("44", "antiSMASH 次级代谢基因簇注释 (快捷模式)")
             as_dir = os.path.join(output_dir, "04d_antismash")
             os.makedirs(as_dir, exist_ok=True)
-            rename_map, tree_sorted_genomes = None, None
-            rename_map_file = os.path.join(output_dir, "rename_map.json")
-            if os.path.exists(rename_map_file):
-                with open(rename_map_file, 'r') as f:
-                    rename_map = json.load(f)
-                tree_sorted_genomes = sorted(rename_map.values(), key=lambda x: int(x.split('_')[0]))
+            rename_map, tree_sorted_genomes = rename_context_sorted(output_dir)
             run_antismash_pipeline(input_dir, output_dir, threads,
                                    env_name=args.antismash_env, env_mgr=env_mgr,
                                    force=args.force, taxon=args.antismash_taxon,
                                    extra_args=args.antismash_extra,
                                    rename_map=rename_map, sorted_genomes=tree_sorted_genomes)
         elif args.only == 55:
-            ensure_rgi()
+            ensure_rgi_results(input_dir, output_dir, threads, args.rgi_db_dir, env_mgr)
             step_banner("55", "CARD 可视化 (快捷模式)")
-            rename_map = None
-            tree_sorted_genomes = None
-            rename_map_file = os.path.join(output_dir, "rename_map.json")
-            if os.path.exists(rename_map_file):
-                with open(rename_map_file, 'r') as f:
-                    rename_map = json.load(f)
-                tree_sorted_genomes = sorted(rename_map.values(), key=lambda x: int(x.split('_')[0]))
-            run_card_visualization(rgi_dir, output_dir, env_mgr=env_mgr, force=args.force, 
+            rename_map, tree_sorted_genomes = rename_context_sorted(output_dir)
+            run_card_visualization(rgi_dir, output_dir, env_mgr=env_mgr, force=args.force,
                                    rename_map=rename_map, sorted_genomes=tree_sorted_genomes)
         elif args.only == 65:
-            ensure_orthofinder()
+            _, _, single_copy_dir = ensure_orthofinder_results(input_dir, output_dir, threads, env_mgr, GLOBAL_LOG_FILE)
             step_banner("65", "UpSet 图 (快捷模式)")
-            _ortho_results_dirs = glob.glob(os.path.join(ortho_dir, "Results_*"))
-            if _ortho_results_dirs:
-                latest_result_dir = sorted(_ortho_results_dirs)[-1]
-                og_file = os.path.join(latest_result_dir, "Orthogroups", "Orthogroups.tsv")
-                if os.path.exists(og_file):
-                    binary_df = parse_orthogroups_to_binary(og_file)
-                    if binary_df is not None and len(binary_df) > 0: plot_custom_upset_and_stats(binary_df, ortho_dir, min_subset_size=args.upset_min)
+            latest_result_dir = os.path.dirname(single_copy_dir)
+            og_file = os.path.join(latest_result_dir, "Orthogroups", "Orthogroups.tsv")
+            if os.path.exists(og_file):
+                binary_df = parse_orthogroups_to_binary(og_file)
+                if binary_df is not None and len(binary_df) > 0: plot_custom_upset_and_stats(binary_df, ortho_dir, min_subset_size=args.upset_min)
 
         # --- MCMCtree 验证模块 (独立运行) ---
         elif args.only == 91:
@@ -5710,7 +4995,7 @@ def main():
                 run_mcmctree_usedata_comparison(mcmctree_dir, mcmctree_seq, mcmctree_tree, 
                                                 calibrations, outgroups, tip_calib_map, threads, env_mgr)           
         else:
-            fail(f"不支持的 --only 步骤 {args.only}。支持: 1-7, 12, 41-44, 55, 65")
+            fail(f"不支持的 --only 步骤 {args.only}。支持: 1-8, 12, 41-44, 55, 65, 91-93")
         banner("🎉 快捷单模块模式运行完毕")
         sys.exit(0)
         
@@ -5809,35 +5094,9 @@ def main():
     check_stop_at(5, args.stop_at)
 
     # ==================== 06. OrthoFinder ====================
-    ortho_dir = os.path.join(output_dir, "06_orthofinder")
-    ortho_check = os.path.join(ortho_dir, "orthofinder_done.flag")
-    _ortho_results_dirs = glob.glob(os.path.join(ortho_dir, "Results_*"))
-    latest_result_dir = sorted(_ortho_results_dirs)[-1] if _ortho_results_dirs else None
-    single_copy_dir = os.path.join(latest_result_dir, "Single_Copy_Orthologue_Sequences") if latest_result_dir else None
-
-    if not args.force and os.path.exists(ortho_check):
-        skip("[Step 06] OrthoFinder — 已跳过")
-        if not latest_result_dir or not os.path.isdir(single_copy_dir):
-            fail("OrthoFinder 标记文件存在但找不到有效结果目录，请使用 --force 重跑！")
-            sys.exit(1)
-    else:
-        if args.force and os.path.exists(ortho_dir):
-            shutil.rmtree(ortho_dir)
-        result = env_mgr.run_tool("genome_wf", "orthofinder",
-            ["-f", prodigal_dir, "-o", ortho_dir, "-t", str(threads), "-a", str(threads)],
-            log_file=GLOBAL_LOG_FILE, spinner_name="OrthoFinder")
-        if result.returncode != 0:
-            fail("OrthoFinder 运行失败"); sys.exit(1)
-        os.makedirs(ortho_dir, exist_ok=True)
-        with open(ortho_check, 'w') as f:
-            f.write("Done")
-        _ortho_results_dirs = glob.glob(os.path.join(ortho_dir, "Results_*"))
-        if not _ortho_results_dirs:
-            fail("未找到 OrthoFinder 的 Results_xxx 目录"); sys.exit(1)
-        latest_result_dir = sorted(_ortho_results_dirs)[-1]
-        single_copy_dir = os.path.join(latest_result_dir, "Single_Copy_Orthologue_Sequences")
-        if not os.path.exists(single_copy_dir):
-            fail(f"OrthoFinder 未生成单拷贝基因目录: {single_copy_dir}"); sys.exit(1)
+    prodigal_dir, ortho_dir, single_copy_dir = ensure_orthofinder_results(
+        input_dir, output_dir, threads, env_mgr, GLOBAL_LOG_FILE, force=args.force)
+    latest_result_dir = os.path.dirname(single_copy_dir)
 
     # ==================== 06.5 OrthoFinder UpSet 图与统计 ====================
     og_file = os.path.join(latest_result_dir, "Orthogroups", "Orthogroups.tsv")
@@ -5856,121 +5115,16 @@ def main():
 
     # ==================== 07. MAFFT 比对 ====================
     mafft_dir = os.path.join(output_dir, "07_mafft")
-    os.makedirs(mafft_dir, exist_ok=True)
-    scg_files = glob.glob(os.path.join(single_copy_dir, "*.fa"))
-    aln_files = []
-    n_scg = len(scg_files)
-    all_aln_exist = n_scg > 0 and all(
-        os.path.exists(os.path.join(mafft_dir, os.path.splitext(os.path.basename(fa))[0] + ".aln"))
-        for fa in scg_files
-    )
-    if all_aln_exist and not args.force:
-        skip(f"[Step 07] MAFFT 多序列比对 — 已完成，跳过 ({n_scg} 个基因)")
-        # ★ 修复：即使跳过，也要填充 aln_files 供 Step 8 使用
-        for fa in scg_files:
-            base = os.path.splitext(os.path.basename(fa))[0]
-            aln = os.path.join(mafft_dir, f"{base}.aln")
-            aln_files.append(aln)
-    elif n_scg == 0:
-        skip("[Step 07] MAFFT 多序列比对 — 无单拷贝基因，跳过")
-    else:
-        step_banner(7, f"MAFFT 多序列比对 (共 {n_scg} 个单拷贝基因)")
-        for idx, fa in enumerate(scg_files, 1):
-            base = os.path.splitext(os.path.basename(fa))[0]
-            aln = os.path.join(mafft_dir, f"{base}.aln")
-            aln_files.append(aln)
-            percent = idx / n_scg
-            bar = '█' * int(40 * percent) + '─' * (40 - int(40 * percent))
-            status_msg = f"\r → [{bar}] {idx}/{n_scg} ({base})"
-            if os.path.exists(aln):
-                print(status_msg + " [跳过]", end='', flush=True)
-                continue
-            exe = "mamba" if shutil.which("mamba") else "conda"
-            full_cmd = f"{exe} run -n genome_wf mafft --auto --thread {threads} {shlex.quote(fa)}"
-            print(status_msg + " [比对中]", end='', flush=True)
-            try:
-                with open(aln, 'w') as f_out:
-                    subprocess.run(full_cmd, shell=True, stdout=f_out, stderr=subprocess.PIPE, check=True)
-                print(status_msg + " [完成]", end='', flush=True)
-            except subprocess.CalledProcessError:
-                print(status_msg + " [失败]", end='', flush=True)
-                print()
-                fail(f"MAFFT 失败: {base}")
-                sys.exit(1)
-        print()
-        ok(f"MAFFT 多序列比对全部完成 ({n_scg} 个基因)")
+    aln_files = run_mafft_alignments(single_copy_dir, mafft_dir, threads, force=args.force)
     check_stop_at(7, args.stop_at)
 
     # ==================== 08. IQ-TREE ====================
-    iqtree_dir = os.path.join(output_dir, "08_iqtree")
-    # IQ-TREE 使用 -p 分区文件时，输出前缀跟随分区文件名
-    partition_file = os.path.join(iqtree_dir, "partitions.nex")
-    tree_file = os.path.join(iqtree_dir, "partitions.nex.treefile")
-    if not args.force and os.path.exists(tree_file):
-        skip("[Step 08] IQ-TREE 系统发育树构建 — 已完成，跳过")
-    else:
-        step_banner(8, "IQ-TREE 系统发育树构建")
-        os.makedirs(iqtree_dir, exist_ok=True)
-        supermatrix_fa = os.path.join(iqtree_dir, "supermatrix.fasta")
-        if not args.force and os.path.exists(supermatrix_fa):
-            skip("Supermatrix 拼接文件已存在")
-        else:
-            info(f"正在拼接 {len(aln_files)} 个单拷贝基因比对结果...")
-            concatenate_alignments(aln_files, supermatrix_fa) # 这里只生成fasta              
-        outgroup_name = ""
-        cli_outgroups = cli_outgroup_names if cli_outgroup_names else []
-        if cli_outgroups:
-            # --outgroup 显式指定优先: 匹配输入文件名
-            fna_files = glob.glob(os.path.join(input_dir, "*.fna"))
-            fna_bases = [os.path.splitext(os.path.basename(f))[0] for f in fna_files]
-            for og in cli_outgroups:
-                match = [b for b in fna_bases if og in b]
-                if match:
-                    outgroup_name = match[0]
-                    break
-            if not outgroup_name:
-                info(f"警告: --outgroup {cli_outgroups} 未匹配到输入基因组文件名，IQ-TREE 将不指定外群")
-        if not outgroup_name:
-            fna_files = glob.glob(os.path.join(input_dir, "*.fna"))
-            for gf in fna_files:
-                base_name = os.path.splitext(os.path.basename(gf))[0]
-                if "S_onei" in base_name or "Shewanella" in base_name:
-                    outgroup_name = base_name
-                    break
-                if "V_chol" in base_name or "Vibrio" in base_name:
-                    outgroup_name = base_name
-                    break
-
-            if not outgroup_name:
-                for gf in fna_files:
-                    if "Gloeobacter" in os.path.basename(gf):
-                        outgroup_name = os.path.splitext(os.path.basename(gf))[0]
-                        break
-
-        # ★ 生成 NEXUS 格式分区文件 (这里调用你修复后的函数)
-        concatenate_alignments(aln_files, supermatrix_fa, out_partition=partition_file)
-
-        # 使用分区建树，check_file 直接指向 partitions.nex.treefile
-        exe = "mamba" if shutil.which("mamba") else "conda"
-        iqtree_args = f"-s {supermatrix_fa} -p {partition_file} -m MFP+MERGE -T {threads} -B 1000"
-        if outgroup_name:
-            iqtree_args += f" -o {outgroup_name}"
-        iqtree_args += " -quiet"
-        full_cmd = f"{exe} run -n genome_wf iqtree {iqtree_args}"
-        run_cmd(full_cmd, "IQ-TREE", check_file=tree_file)
+    tree_file = run_iqtree_step(input_dir, output_dir, aln_files, threads,
+                                cli_outgroup_names, force=args.force)
 
     # ==================== 08.5 生成树序重命名映射 & 执行延后的可视化 ====================
     step_banner(8.5, "生成进化树顺序重命名映射 & 补绘功能注释图 (04.1/04.2/04.3/05.5)")
-    rename_map_file = os.path.join(output_dir, "rename_map.json")
-    if not args.force and os.path.exists(rename_map_file):
-        with open(rename_map_file, 'r') as f:
-            rename_map = json.load(f)
-        info("已有映射文件，跳过生成")
-    else:
-        rename_map = build_rename_map(tree_file, outgroup_names=cli_outgroup_names)
-        info(f"已生成名称映射 (共 {len(rename_map)} 个基因组):")
-        for old, new in sorted(rename_map.items(), key=lambda x: x[1]):
-            info(f" {old} -> {new}")
+    rename_map = load_rename_map(output_dir, tree_file, cli_outgroup_names, force=args.force)
     tree_sorted_genomes = [rename_map.get(t, t) for t in get_tree_tip_order(tree_file, outgroup_names=cli_outgroup_names)]
 
     # ==================== 解析元数据：提取代表基因组列表 ====================
@@ -6273,7 +5427,8 @@ def main():
                 df_counts.to_csv(cafe_counts_file, sep='\t', index=False)
 
                 exe = "mamba" if shutil.which("mamba") else "conda"
-                cafe_args = f"-i {cafe_counts_file} -t {cafe_tree_file} -o {cafe_out_dir} --cores {threads}"
+                cafe_args = (f"-i {shlex.quote(cafe_counts_file)} -t {shlex.quote(cafe_tree_file)}"
+                             f" -o {shlex.quote(cafe_out_dir)} --cores {threads}")
                 full_cmd = f"{exe} run -n genome_wf cafe5 {cafe_args}"
                 if not run_tool_with_spinner(full_cmd, "CAFE5 计算引擎", GLOBAL_LOG_FILE, shell=True):
                         pass

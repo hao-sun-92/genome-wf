@@ -244,12 +244,14 @@ def create_task(
     name: str = Form(...),
     threads: int = Form(8),
     stop_at: int = Form(0),
+    only_step: int = Form(0),
     skip_eggnog: bool = Form(False),
     skip_rgi: bool = Form(False),
     skip_antismash: bool = Form(False),
     run_analysis: bool = Form(False),
     outgroup: str = Form(""),
     calibration: UploadFile | None = File(None),
+    metadata: UploadFile | None = File(None),
     genomes: list[UploadFile] = File(...),
     user: dict = Depends(current_user),
 ):
@@ -258,6 +260,10 @@ def create_task(
         raise HTTPException(400, "线程数须在 1-128 之间")
     if not 0 <= stop_at <= 11:
         raise HTTPException(400, "stop_at 须在 0-11 之间")
+    # 单步模式：与 genome_wf.py --only 支持的步骤保持一致
+    ONLY_STEPS = {1, 2, 3, 4, 5, 6, 7, 8, 12, 41, 42, 43, 44, 55, 65, 91, 92, 93}
+    if only_step and only_step not in ONLY_STEPS:
+        raise HTTPException(400, f"不支持的单步编号 {only_step}，可选: {sorted(ONLY_STEPS)}")
     if len(genomes) > MAX_FILES:
         raise HTTPException(400, f"基因组文件最多 {MAX_FILES} 个")
 
@@ -299,15 +305,29 @@ def create_task(
         if not size:
             cal_dest.unlink()
 
+    if metadata is not None and metadata.filename:
+        meta_dest = input_dir / "metadata.csv"
+        size = 0
+        with meta_dest.open("wb") as out:
+            while chunk := metadata.file.read(1024 * 1024):
+                size += len(chunk)
+                if size > 5 * 1024 * 1024:
+                    raise HTTPException(400, "metadata 文件超过 5MB")
+                out.write(chunk)
+        if not size:
+            meta_dest.unlink()
+
     params = {
         "threads": threads,
-        "stop_at": stop_at,
+        "stop_at": 0 if only_step else stop_at,
+        "only_step": only_step,
         "skip_eggnog": skip_eggnog,
         "skip_rgi": skip_rgi,
         "skip_antismash": skip_antismash,
         "run_analysis": run_analysis,
         "outgroup": outgroup.strip(),
         "has_calibration": bool((input_dir / "calibration.tsv").exists()),
+        "has_metadata": bool((input_dir / "metadata.csv").exists()),
         "genome_count": saved,
     }
     with db() as conn:

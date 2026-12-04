@@ -3,6 +3,7 @@ import io
 import sys
 import time
 import zipfile
+from pathlib import Path
 
 import requests
 
@@ -87,6 +88,31 @@ def main() -> int:
     r = requests.post(f"{BASE}/api/worker/claim",
                       headers={"X-Worker-Token": "bad"}, data={"worker_id": "x"})
     check("worker 错误 token 401", r.status_code == 401, r.text)
+
+    # 7.5 单步模式 + metadata 上传
+    meta_csv = b"Genome,Is_Rep\nSYN1,1\nSYN2,0\n"
+    r = requests.post(f"{BASE}/api/tasks", headers=auth,
+                      data={"name": "单步联调", "threads": "4", "stop_at": "0",
+                            "only_step": "41"},
+                      files=[("genomes", ("SYN1.fna", make_fasta("SYN1"), "text/plain")),
+                             ("metadata", ("metadata.csv", meta_csv, "text/plain"))])
+    check("创建单步任务", r.status_code == 200, r.text)
+    only_task = r.json()["task_id"]
+    r = requests.get(f"{BASE}/api/tasks/{only_task}", headers=auth)
+    p = r.json()["params"]
+    check("单步参数入库", p["only_step"] == 41 and p["stop_at"] == 0
+          and p["has_metadata"], str(p))
+    r = requests.post(f"{BASE}/api/tasks", headers=auth,
+                      data={"name": "bad", "only_step": "99"},
+                      files=[("genomes", ("SYN1.fna", make_fasta("SYN1"), "text/plain"))])
+    check("非法单步编号 400", r.status_code == 400, r.text)
+
+    # build_cmd 单元验证：--only 与 --metadata 正确进入命令行
+    from worker import build_cmd
+    cmd = build_cmd(Path(".") / "x", {"params": p}, Path("in"), Path("run"))
+    check("build_cmd 含 --only 41", "--only" in cmd and cmd[cmd.index("--only") + 1] == "41", str(cmd))
+    check("build_cmd 含 --metadata", str(Path("in") / "metadata.csv") in " ".join(cmd), str(cmd))
+    requests.delete(f"{BASE}/api/tasks/{only_task}", headers=auth)
 
     print("-- 启动 mock worker（--once）--")
     import subprocess

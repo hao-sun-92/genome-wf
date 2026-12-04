@@ -34,7 +34,10 @@ def build_cmd(repo: Path, task: dict, input_dir: Path, run_dir: Path) -> list[st
            "-i", str(input_dir),
            "-o", str(run_dir / "results"),
            "-t", str(p.get("threads", 8))]
-    if p.get("stop_at"):
+    if p.get("only_step"):
+        # 单步模式：genome_wf 自动补齐前置依赖（如先跑 Prodigal）
+        cmd += ["--only", str(p["only_step"])]
+    elif p.get("stop_at"):
         cmd += ["--stop-at", str(p["stop_at"])]
     if p.get("skip_eggnog"):
         cmd.append("--skip-eggnog")
@@ -42,12 +45,14 @@ def build_cmd(repo: Path, task: dict, input_dir: Path, run_dir: Path) -> list[st
         cmd.append("--skip-rgi")
     if p.get("skip_antismash"):
         cmd.append("--skip-antismash")
-    if p.get("run_analysis"):
+    if p.get("run_analysis") and not p.get("only_step"):
         cmd.append("--run-analysis")
     if p.get("outgroup"):
         cmd += ["--outgroup", p["outgroup"]]
     if p.get("has_calibration"):
         cmd += ["--calibration-file", str(input_dir / "calibration.tsv")]
+    if p.get("has_metadata"):
+        cmd += ["--metadata", str(input_dir / "metadata.csv")]
     return cmd
 
 

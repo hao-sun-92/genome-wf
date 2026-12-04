@@ -114,8 +114,32 @@
             <option value="5">止步于功能注释</option>
             <option value="8">止步于建树</option>
             <option value="9">止步于分化时间</option>
+            <option value="only">只运行单个步骤</option>
           </select>
         </div>
+      </div>
+      <div id="onlyRow" class="hidden">
+        <label>选择要运行的步骤（缺失的前置依赖会自动补跑，如先跑 Prodigal）</label>
+        <select id="tOnlyStep">
+          <option value="1">Step 1 · 基因组质量评估（CheckM2/barrnap/tRNAscan）</option>
+          <option value="2">Step 2 · 基因预测（Prodigal）</option>
+          <option value="3">Step 3 · ANI/AAI 分析</option>
+          <option value="4">Step 4 · EggNOG 功能注释</option>
+          <option value="5">Step 5 · RGI 耐药基因注释</option>
+          <option value="6">Step 6 · OrthoFinder 直系同源聚类</option>
+          <option value="7">Step 7 · MAFFT 多序列比对</option>
+          <option value="8">Step 8 · IQ-TREE 建树</option>
+          <option value="12">Step 12 · GC 含量报告</option>
+          <option value="41">Step 41 · 代谢通路热图 + COG 统计</option>
+          <option value="42">Step 42 · CAZy 分析</option>
+          <option value="43">Step 43 · KEGG 分析</option>
+          <option value="44">Step 44 · antiSMASH 次级代谢注释</option>
+          <option value="55">Step 55 · CARD 耐药可视化</option>
+          <option value="65">Step 65 · UpSet 图</option>
+          <option value="91">Step 91 · MCMCtree 收敛诊断（需已完成分化时间）</option>
+          <option value="92">Step 92 · MCMCtree 先验敏感性（需已完成分化时间）</option>
+          <option value="93">Step 93 · 近似似然稳定性分析（需已完成分化时间）</option>
+        </select>
       </div>
       <label>外群（可选，多个用逗号分隔；留空则不指定）</label>
       <input type="text" id="tOutgroup" placeholder="如：Gloeobacter">
@@ -130,6 +154,9 @@
       <div class="hint" id="genomeHint">未选择文件</div>
       <label>化石校准文件（可选，.tsv，模板见仓库 templates/）</label>
       <input type="file" id="tCalibration" accept=".tsv,.txt">
+      <label>metadata 文件（可选，.csv，两列 Genome,Is_Rep；代表基因组配置，
+        <a class="link" href="https://github.com/hao-sun-92/genome-wf/tree/main/templates" target="_blank">模板</a>）</label>
+      <input type="file" id="tMetadata" accept=".csv">
       <div id="uploadProgress" class="progress hidden"><div></div></div>
       <div style="margin-top:16px;">
         <button class="btn" id="submitBtn">提交任务</button>
@@ -253,21 +280,45 @@ $("tGenomes").addEventListener("change", () => {
   $("genomeHint").textContent = n ? `已选择 ${n} 个文件` : "未选择文件";
 });
 
+// 单步模式切换：显示步骤选择，停用与单步无关的选项
+function onScopeChange() {
+  const onlyMode = $("tStopAt").value === "only";
+  $("onlyRow").classList.toggle("hidden", !onlyMode);
+  for (const id of ["tSkipEggnog", "tSkipRgi", "tSkipAntismash", "tRunAnalysis"])
+    $(id).disabled = onlyMode;
+}
+$("tStopAt").addEventListener("change", onScopeChange);
+
+const ONLY_NAMES = {
+  1: "质量评估", 2: "基因预测", 3: "ANI/AAI", 4: "EggNOG 注释", 5: "RGI 耐药基因",
+  6: "OrthoFinder", 7: "MAFFT 比对", 8: "IQ-TREE 建树", 12: "GC 含量报告",
+  41: "代谢热图+COG", 42: "CAZy", 43: "KEGG", 44: "antiSMASH", 55: "CARD 可视化",
+  65: "UpSet 图", 91: "收敛诊断", 92: "先验敏感性", 93: "似然稳定性",
+};
+function scopeText(p) {
+  if (p.only_step) return `仅运行 Step ${p.only_step}（${ONLY_NAMES[p.only_step] || ""}）`;
+  return p.stop_at === 0 ? "全流程" : `止步于 Step ${p.stop_at}`;
+}
+
 $("submitBtn").onclick = async () => {
   const files = $("tGenomes").files;
   if (!files.length) return msg("submitMsg", "请选择至少一个基因组 fasta 文件", true);
+  const onlyMode = $("tStopAt").value === "only";
   const fd = new FormData();
   fd.append("name", $("tName").value || "未命名任务");
   fd.append("threads", $("tThreads").value || "8");
-  fd.append("stop_at", $("tStopAt").value);
-  fd.append("skip_eggnog", $("tSkipEggnog").checked);
-  fd.append("skip_rgi", $("tSkipRgi").checked);
-  fd.append("skip_antismash", $("tSkipAntismash").checked);
-  fd.append("run_analysis", $("tRunAnalysis").checked);
+  fd.append("stop_at", onlyMode ? "0" : $("tStopAt").value);
+  fd.append("only_step", onlyMode ? $("tOnlyStep").value : "0");
+  fd.append("skip_eggnog", onlyMode ? "false" : $("tSkipEggnog").checked);
+  fd.append("skip_rgi", onlyMode ? "false" : $("tSkipRgi").checked);
+  fd.append("skip_antismash", onlyMode ? "false" : $("tSkipAntismash").checked);
+  fd.append("run_analysis", onlyMode ? "false" : $("tRunAnalysis").checked);
   fd.append("outgroup", $("tOutgroup").value);
   for (const f of files) fd.append("genomes", f, f.name);
   const cal = $("tCalibration").files[0];
   if (cal) fd.append("calibration", cal, cal.name);
+  const meta = $("tMetadata").files[0];
+  if (meta) fd.append("metadata", meta, meta.name);
 
   $("submitBtn").disabled = true;
   msg("submitMsg", "");
@@ -294,7 +345,7 @@ $("submitBtn").onclick = async () => {
       xhr.send(fd);
     });
     msg("submitMsg", `任务已提交（${r.genome_count} 个基因组），等待 worker 领取。`);
-    $("tGenomes").value = ""; $("tCalibration").value = "";
+    $("tGenomes").value = ""; $("tCalibration").value = ""; $("tMetadata").value = "";
     $("genomeHint").textContent = "未选择文件";
     refreshList();
   } catch (e) {
@@ -326,7 +377,7 @@ async function refreshList() {
       const tr = document.createElement("tr");
       tr.innerHTML = `
         <td><a class="link" data-id="${r.id}">${r.name}</a>
-            <div class="hint">${r.params.genome_count} 个基因组 · ${r.params.stop_at === 0 ? "全流程" : "止步于 Step " + r.params.stop_at}</div></td>
+            <div class="hint">${r.params.genome_count} 个基因组 · ${scopeText(r.params)}${r.params.has_metadata ? " · 含 metadata" : ""}</div></td>
         <td><span class="badge b-${r.status}">${STATUS_TEXT[r.status] || r.status}</span></td>
         <td class="muted">${fmtTime(r.created_at)}</td>
         <td class="muted">${fmtDuration(r)}</td>
@@ -364,10 +415,12 @@ async function refreshDetail() {
     $("dTitle").textContent = `${t.name}（${STATUS_TEXT[t.status] || t.status}）`;
     const p = t.params;
     const flags = [
+      scopeText(p),
       p.skip_eggnog && "跳过EggNOG", p.skip_rgi && "跳过RGI",
       p.skip_antismash && "跳过antiSMASH", p.run_analysis && "含下游分析",
-      p.has_calibration && "含校准文件", p.outgroup && `外群 ${p.outgroup}`,
-    ].filter(Boolean).join(" · ") || "默认参数";
+      p.has_calibration && "含校准文件", p.has_metadata && "含metadata",
+      p.outgroup && `外群 ${p.outgroup}`,
+    ].filter(Boolean).join(" · ");
     $("dMeta").innerHTML =
       `<div>线程 ${p.threads} · ${p.genome_count} 个基因组 · ${flags}</div>` +
       `<div>创建 ${fmtTime(t.created_at)} · 开始 ${fmtTime(t.started_at)} · 结束 ${fmtTime(t.finished_at)}</div>` +

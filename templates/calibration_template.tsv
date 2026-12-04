@@ -1,0 +1,23 @@
+# 分子钟校准文件模板（--calibration-file 参数）
+# Tab 分隔三列，以 # 开头的行会被忽略，可直接删改使用。
+#
+# 列说明：
+#   列1  Type         outgroup / root / mrca / tip
+#   列2  Targets      物种名（须与建树中的名称一致，多个用英文逗号分隔）
+#   列3  Calibration  见下方写法；outgroup 行此列留空
+#
+# Calibration 写法（单位: 100 Myr，即 1 = 1 亿年）：
+#   >下限<上限     区间校准，如 >3.93<6.05 表示 3.93~6.05 亿年
+#   @固定值        tip 固定年龄，如 @0.0
+#
+# 注意事项：
+#   1. outgroup 行指定外群（可多个），同时替代 --outgroup 命令行参数。
+#   2. mrca 行 Target 至少 2 个物种，指其最近共同祖先节点。
+#   3. 各节点年龄须满足"祖先 > 后代"的层级自洽（root > mrca > tip）。
+#   4. 校准范围可查 TimeTree (timetree.org) 等数据库后在文献值基础上适当放宽。
+#
+#Type	Targets	Calibration
+outgroup	Gloeobacter	
+root	root	>3.93<6.05
+mrca	SpeciesA,SpeciesB	>1.13<2.78
+tip	SpeciesB	@0.0

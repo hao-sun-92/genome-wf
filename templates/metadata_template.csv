@@ -1,0 +1,11 @@
+Genome,Is_Rep
+# 用途: 指定 CAFE5/BAMM 使用的代表基因组（--metadata 参数）
+# Is_Rep=1 代表基因组，参与 CAFE5/BAMM 分析
+# Is_Rep=0 非代表基因组，仅用于建树展示，CAFE5/BAMM 前会被剪枝
+# 未列出的基因组默认视为代表基因组；仅做分化时间分析（不含 CAFE5）时无需提供此文件
+# Genome 列填写基因组文件名（去扩展名），须与 genomes/ 目录中的文件对应
+SYN1,1
+SYN2,1
+SYN3,1
+SYN4,0
+SYN_OUT,1

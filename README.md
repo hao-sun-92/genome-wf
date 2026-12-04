@@ -39,12 +39,16 @@ python genome_wf.py -i genomes/ -o results/ -t 16 --run-analysis
 常用参数：
 
 ```bash
-# 指定外群、化石校准、止步于建树
+# 化石校准与外群均在 calibration.tsv 中指定，止步于建树
 python genome_wf.py -i genomes/ -o results/ \
-    --outgroup "Gloeobacter" \
     --calibration-file calibration.tsv \
     --stop-at 8
 ```
+
+输入文件模板见 `templates/` 目录，可直接复制修改使用：
+
+- `calibration_template.tsv` — 分子钟校准与外群配置（Tab 分隔三列：Type/Targets/Calibration；outgroup 行同时替代 `--outgroup` 参数；年龄单位为 100 Myr）
+- `metadata_template.csv` — CAFE5/BAMM 代表基因组配置（Genome,Is_Rep 两列；仅做分化时间分析时无需提供）
 
 下游分析可单独运行任意模块：
 
@@ -84,6 +88,7 @@ bash test/run_smoke_test.sh full   # 完整跑到 IQ-TREE 建树
 ├── analysis_wf.py          # 下游分析总成（模块调度器）
 ├── *_cli.R                 # 参数化 R 出图/汇总脚本（由 analysis_wf 桥接调用）
 ├── envs/                   # 5 个 conda 环境定义 (genome_wf/ov/egg/rgi/antismash)
+├── templates/              # 输入文件模板（校准/外群、代表基因组）
 ├── setup/                  # 安装自检、数据库下载、版本清单
 ├── test/                   # 合成数据冒烟测试
 └── webapp/                 # Streamlit 网页平台

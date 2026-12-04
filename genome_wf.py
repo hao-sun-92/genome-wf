@@ -926,7 +926,7 @@ def parse_calibrations(cal_file):
     tip_calib_map = {}
     if not cal_file or not os.path.exists(cal_file):
         return calibrations, outgroups, tip_calib_map
-    with open(cal_file, 'r') as f:
+    with open(cal_file, 'r', encoding='utf-8-sig') as f:
         for line in f:
             line = line.strip()
             if not line or line.startswith('#'): continue
@@ -5978,7 +5978,7 @@ def main():
     if args.metadata and os.path.exists(args.metadata):
         info(f"正在解析元数据文件: {args.metadata}")
         try:
-            meta_df = pd.read_csv(args.metadata)
+            meta_df = pd.read_csv(args.metadata, comment='#', encoding='utf-8-sig')
             if 'Genome' not in meta_df.columns or 'Is_Rep' not in meta_df.columns:
                 fail("元数据CSV必须包含 'Genome' 和 'Is_Rep' 列！")
             else:
